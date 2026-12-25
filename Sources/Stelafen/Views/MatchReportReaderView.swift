@@ -139,12 +139,16 @@ public struct MatchReportReaderView: View {
                     }
 
                     ScrollView {
-                        Text(displayedMarkdown.isEmpty ? "Select a saved Markdown report on the left or complete a match to view the AI coaching report." : displayedMarkdown)
-                            .font(.system(size: 13, design: .monospaced))
-                            .foregroundStyle(palette.primaryText)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(14)
+                        if displayedMarkdown.isEmpty {
+                            Text("Select a saved Markdown report on the left or complete a match to view the AI coaching report.")
+                                .font(.system(size: 13))
+                                .foregroundStyle(palette.primaryText)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(14)
+                        } else {
+                            RenderedMarkdownView(markdown: displayedMarkdown)
+                                .padding(16)
+                        }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .overlay(
