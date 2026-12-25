@@ -69,6 +69,7 @@ public struct ChessBoardView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .focusable(true)
+        .focusEffectDisabled()
         .focused($isBoardFocused)
         .onKeyPress(.upArrow) { moveCursor(df: 0, dr: appState.isBoardFlipped ? -1 : 1); return .handled }
         .onKeyPress(.downArrow) { moveCursor(df: 0, dr: appState.isBoardFlipped ? 1 : -1); return .handled }
