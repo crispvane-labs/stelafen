@@ -183,11 +183,21 @@ public struct MainShellView: View {
                 Divider()
                     .overlay(palette.border)
 
+                if let reportMsg = appState.reportStatusMessage {
+                    Text(reportMsg)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(palette.primaryText)
+                        .lineLimit(2)
+                }
+
                 HStack(spacing: 8) {
+                    MonochromeActionButton("Match Report", fullWidth: true) {
+                        openWindow(id: "match-report")
+                    }
                     MonochromeActionButton("Settings", fullWidth: true) {
                         openWindow(id: "settings")
                     }
-                    MonochromeActionButton("Search Help", fullWidth: true) {
+                    MonochromeActionButton("Help", fullWidth: true) {
                         openWindow(id: "help-search")
                     }
                 }

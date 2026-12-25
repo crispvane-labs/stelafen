@@ -149,6 +149,38 @@ public struct SettingsView: View {
                 sectionCard(title: "AI API Keys (Top-Down Fallback)", palette: palette) {
                     APIKeyListView(appState: appState)
                 }
+
+                // 6. Match Report Save Folder (Documents / iCloud Drive / Google Drive / OneDrive)
+                sectionCard(title: "Match Report Save Folder", palette: palette) {
+                    Text("Timestamped Markdown match reports auto-save here when a match finishes. Choose Documents, iCloud Drive, Google Drive, OneDrive, or any folder.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(palette.primaryText)
+
+                    Text(appState.reportFolderManager.displayFolderPath)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(palette.primaryText)
+                        .textSelection(.enabled)
+                        .padding(8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(palette.border, lineWidth: 1)
+                        )
+
+                    HStack(spacing: 10) {
+                        MonochromeActionButton("Choose Report Folder...") {
+                            appState.reportFolderManager.chooseCustomFolder()
+                        }
+                        if appState.reportFolderManager.isUsingCustomFolder {
+                            MonochromeActionButton("Reset to Documents") {
+                                appState.reportFolderManager.resetToDefaultFolder()
+                            }
+                        }
+                        MonochromeActionButton("Open Folder in Finder") {
+                            appState.reportFolderManager.revealActiveFolderInFinder()
+                        }
+                    }
+                }
             }
             .padding(24)
         }

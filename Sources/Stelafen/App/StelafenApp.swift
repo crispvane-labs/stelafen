@@ -77,6 +77,11 @@ struct StelafenApp: App {
         }
         .defaultSize(width: 840, height: 680)
 
+        Window("Match Reports", id: "match-report") {
+            MatchReportReaderView(appState: appState)
+        }
+        .defaultSize(width: 920, height: 600)
+
         Window("Search Help", id: "help-search") {
             SearchHelpView()
         }
@@ -153,6 +158,10 @@ struct StelafenMenuCommands: Commands {
             .disabled(appState.board.turnRecords.isEmpty)
 
             Divider()
+
+            Button("Open Match Reports...") {
+                openWindow(id: "match-report")
+            }
 
             Button("Resign Match") {
                 appState.resignCurrentSide()

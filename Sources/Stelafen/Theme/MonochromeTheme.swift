@@ -120,6 +120,13 @@ public final class AppState {
     private var hasRecordedCurrentMatchSkill: Bool = false
     private var aiMoveTask: Task<Void, Never>?
 
+    // Slice 6: Timestamped Markdown Match Report & Security-Scoped Folder Manager
+    public let reportGenerator = MatchReportGeneratorService()
+    public let reportFolderManager = ReportFolderManager()
+    public var latestGeneratedReport: GeneratedMatchReport?
+    public var isGeneratingReport: Bool = false
+    public var reportStatusMessage: String?
+
     // Slice 2: Live FIDE Chess Board State
     public var board: ChessBoard = ChessBoard()
     public var isBoardFlipped: Bool = false
@@ -284,14 +291,52 @@ public final class AppState {
     }
 
     private func finalizeSkillCalibrationIfNeeded() {
-        guard isAIOpponentEnabled, !hasRecordedCurrentMatchSkill else { return }
+        guard !hasRecordedCurrentMatchSkill else { return }
         hasRecordedCurrentMatchSkill = true
-        _ = skillManager.recordCompletedMatch(
+        if isAIOpponentEnabled {
+            _ = skillManager.recordCompletedMatch(
+                userSide: userSide,
+                gameStatus: board.status,
+                evaluations: moveEvaluations
+            )
+            skillProfileRevision += 1
+        }
+        // Automatically generate and save the timestamped Markdown match report on match completion
+        if !board.turnRecords.isEmpty {
+            Task { [weak self] in
+                await self?.generateAndSaveCurrentMatchReport()
+            }
+        }
+    }
+
+    public func generateAndSaveCurrentMatchReport() async {
+        guard !board.turnRecords.isEmpty else {
+            reportStatusMessage = "Play at least one move before generating a match report."
+            return
+        }
+        isGeneratingReport = true
+        defer { isGeneratingReport = false }
+
+        let report = await reportGenerator.generateReport(
+            board: board,
+            evaluations: moveEvaluations,
             userSide: userSide,
-            gameStatus: board.status,
-            evaluations: moveEvaluations
+            isAIOpponent: isAIOpponentEnabled,
+            pieceSetTitle: activePieceSet.displayTitle,
+            skillProfile: skillManager.profile,
+            keys: apiKeyManager.resolvedFallbackChain(),
+            consentGranted: aiDataConsentGranted,
+            generatedAt: Date(),
+            timeZone: .current
         )
-        skillProfileRevision += 1
+        latestGeneratedReport = report
+
+        do {
+            let savedURL = try reportFolderManager.saveReport(report)
+            reportStatusMessage = "Auto-saved \(savedURL.lastPathComponent) (\(report.coachingSource))."
+        } catch {
+            reportStatusMessage = "Generated report in memory, but could not write file: \(error.localizedDescription)"
+        }
     }
 
     public func applyAppearance() {
