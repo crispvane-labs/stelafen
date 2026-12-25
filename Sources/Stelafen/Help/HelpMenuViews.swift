@@ -114,13 +114,21 @@ public struct AboutStelafenView: View {
         let palette = MonochromeColors(isDark: colorScheme == .dark)
 
         VStack(spacing: 14) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(palette.inverseBackground)
-                    .frame(width: 68, height: 68)
-                Text("♔")
-                    .font(.system(size: 40))
-                    .foregroundStyle(palette.inverseText)
+            if let iconURL = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+               let icon = NSImage(contentsOf: iconURL) {
+                Image(nsImage: icon)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 72, height: 72)
+            } else {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(palette.inverseBackground)
+                        .frame(width: 68, height: 68)
+                    Text("♔")
+                        .font(.system(size: 40))
+                        .foregroundStyle(palette.inverseText)
+                }
             }
 
             Text("Stelafen")

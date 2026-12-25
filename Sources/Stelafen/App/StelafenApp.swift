@@ -8,10 +8,18 @@ final class StelafenAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
+        applyBundleAppIcon()
         NSApp.activate(ignoringOtherApps: true)
         DispatchQueue.main.async {
             self.sortTopLevelMenuBarAlphabetically()
             self.configureMainWindowSizing()
+        }
+    }
+
+    private func applyBundleAppIcon() {
+        if let iconURL = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+           let iconImage = NSImage(contentsOf: iconURL) {
+            NSApp.applicationIconImage = iconImage
         }
     }
 
