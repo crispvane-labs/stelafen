@@ -155,10 +155,17 @@ public struct ChessBoardView: View {
                     .padding(6)
             }
 
-            // Piece vector glyph with inverse outline (from active historical or Staunton set)
+            // Piece vector glyph with inverse outline (turns contrasting red body when highlighted as Best Move)
             if let piece {
                 let glyph = appState.activePieceSet.glyph(for: piece.type)
-                PieceGlyphView(piece: piece, glyph: glyph, isLightSquare: isLight)
+                let isBestMoveSource = appState.highlightedBestMove?.move.from == square
+                    && piece.side == appState.board.sideToMove
+                PieceGlyphView(
+                    piece: piece,
+                    glyph: glyph,
+                    isLightSquare: isLight,
+                    isHighlightedBestMove: isBestMoveSource
+                )
                     .frame(width: size * 0.9, height: size * 0.9)
             }
 

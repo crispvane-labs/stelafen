@@ -148,6 +148,13 @@ public final class AppState {
     public var isGeneratingReport: Bool = false
     public var reportStatusMessage: String?
 
+    // Best Move Highlight, Auto-Move & Grandmaster Recommendation Report
+    public let bestMoveService = BestMoveRecommendationService()
+    public var highlightedBestMove: BestMoveCandidate?
+    public var latestBestMoveReport: GeneratedBestMoveReport?
+    public var isGeneratingBestMoveReport: Bool = false
+    public var bestMoveStatusMessage: String?
+
     // Slice 2: Live FIDE Chess Board State
     public var board: ChessBoard = ChessBoard()
     public var isBoardFlipped: Bool = false
@@ -224,6 +231,7 @@ public final class AppState {
     public func playMove(_ move: ChessMove) {
         let boardBefore = board
         let movingSide = boardBefore.sideToMove
+        highlightedBestMove = nil
 
         let bestBefore = ChessSearchEngine.topCandidateMoves(on: boardBefore, depth: 2, limit: 1).first
 
@@ -266,6 +274,8 @@ public final class AppState {
         moveEvaluations = []
         lastOpponentMoveSource = nil
         hasRecordedCurrentMatchSkill = false
+        highlightedBestMove = nil
+        bestMoveStatusMessage = nil
 
         if isAIOpponentEnabled && board.sideToMove != self.userSide {
             triggerAIOpponentMove()
@@ -276,6 +286,7 @@ public final class AppState {
         aiMoveTask?.cancel()
         aiMoveTask = nil
         isAIThinking = false
+        highlightedBestMove = nil
 
         if isAIOpponentEnabled {
             if board.undoLastMove(), !moveEvaluations.isEmpty {
@@ -301,8 +312,88 @@ public final class AppState {
         aiMoveTask?.cancel()
         aiMoveTask = nil
         isAIThinking = false
+        highlightedBestMove = nil
         board.resign(side: isAIOpponentEnabled ? userSide : board.sideToMove)
         finalizeSkillCalibrationIfNeeded()
+    }
+
+    /// Highlights the best-move chess piece for the current side to move (AI or human, White or Black)
+    /// in contrasting red without moving the piece.
+    @discardableResult
+    public func highlightBestMove() -> BestMoveCandidate? {
+        guard !board.status.isGameOver else {
+            highlightedBestMove = nil
+            bestMoveStatusMessage = "Match is already finished."
+            return nil
+        }
+        guard let analysis = BestMoveRecommendationService.analyzePosition(on: board, depth: 2) else {
+            highlightedBestMove = nil
+            bestMoveStatusMessage = "No legal moves available."
+            return nil
+        }
+        highlightedBestMove = analysis.bestCandidate
+        bestMoveStatusMessage = "Best Move (\(analysis.bestCandidate.side.displayName)): \(analysis.bestCandidate.san) — \(analysis.bestCandidate.winStats.inlineSummary)"
+        return analysis.bestCandidate
+    }
+
+    /// Automatically plays the highlighted best move (or computes and plays it immediately)
+    /// for whichever player/colour is currently to move (AI or human, White or Black).
+    public func makeBestMove() {
+        guard !board.status.isGameOver else { return }
+        aiMoveTask?.cancel()
+        aiMoveTask = nil
+        isAIThinking = false
+
+        let legalMoves = board.legalMoves()
+        let moveToPlay: ChessMove?
+        if let highlighted = highlightedBestMove,
+           highlighted.side == board.sideToMove,
+           legalMoves.contains(highlighted.move) {
+            moveToPlay = highlighted.move
+        } else {
+            moveToPlay = BestMoveRecommendationService.analyzePosition(on: board, depth: 2)?.bestCandidate.move
+        }
+
+        guard let moveToPlay else { return }
+        highlightedBestMove = nil
+        playMove(moveToPlay)
+    }
+
+    /// Computes and highlights the best move, generates the 5-section Grandmaster Best Move
+    /// Recommendation Markdown report with dynamic win/loss %, and auto-saves it into
+    /// `<Folder>/Best Move Recommendations/<MatchFirstMove_Timestamp_CityTZ> Best Move Recommendations/`.
+    public func generateAndSaveBestMoveRecommendation() async {
+        guard !board.status.isGameOver else {
+            bestMoveStatusMessage = "Match is already finished."
+            return
+        }
+        isGeneratingBestMoveReport = true
+        defer { isGeneratingBestMoveReport = false }
+
+        // Immediately highlight the best-move piece in contrasting red while report generates
+        _ = highlightBestMove()
+
+        guard let report = await bestMoveService.generateRecommendation(
+            board: board,
+            evaluations: moveEvaluations,
+            keys: apiKeyManager.resolvedFallbackChain(),
+            consentGranted: aiDataConsentGranted,
+            generatedAt: Date(),
+            timeZone: .current
+        ) else {
+            bestMoveStatusMessage = "Could not compute a Best Move recommendation for this position."
+            return
+        }
+
+        highlightedBestMove = report.analysis.bestCandidate
+        latestBestMoveReport = report
+
+        do {
+            let savedURL = try reportFolderManager.saveBestMoveReport(report)
+            bestMoveStatusMessage = "Auto-saved \(savedURL.lastPathComponent) (\(report.sourceLabel))."
+        } catch {
+            bestMoveStatusMessage = "Generated recommendation, but could not write file: \(error.localizedDescription)"
+        }
     }
 
     public func flipBoard() {

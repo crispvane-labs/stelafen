@@ -6,6 +6,9 @@ public enum AppShortcutAction: String, CaseIterable, Codable, Sendable, Identifi
     case undoMove
     case resignMatch
     case generatePieces
+    case bestMove
+    case makeBestMove
+    case bestMoveRecommendation
     case openMatchReport
     case openSettings
     case searchHelp
@@ -19,6 +22,9 @@ public enum AppShortcutAction: String, CaseIterable, Codable, Sendable, Identifi
         case .undoMove: return "Undo Last Move"
         case .resignMatch: return "Resign Match"
         case .generatePieces: return "Generate Historical Pieces"
+        case .bestMove: return "Best Move"
+        case .makeBestMove: return "Make Best Move"
+        case .bestMoveRecommendation: return "Best Move Recommendation"
         case .openMatchReport: return "Open Match Report"
         case .openSettings: return "Open Settings"
         case .searchHelp: return "Search Help"

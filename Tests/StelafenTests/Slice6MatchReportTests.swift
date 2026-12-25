@@ -66,21 +66,33 @@ struct Slice6MatchReportTests {
         #expect(report.markdown.contains("00:03.0"))
         #expect(report.markdown.contains("00:04.5"))
 
-        // Verify key mistakes & Improvement Recommendations appear at the top, and turn-by-turn notation is at the bottom
+        // Verify key mistakes & Improvement Recommendations appear at the top, GM post-match sections sit above Turn-by-Turn, and turn-by-turn notation is at the bottom
         let mistakesIdx = report.markdown.range(of: "## Key Mistakes & Turning Points")?.lowerBound
         let recommendationsIdx = report.markdown.range(of: "## Improvement Recommendations")?.lowerBound
         let fixIdx = report.markdown.range(of: "## How to Fix Those Mistakes")?.lowerBound
         let wellIdx = report.markdown.range(of: "## What You Did Well")?.lowerBound
         let analyticsIdx = report.markdown.range(of: "## Additional Analytical Areas")?.lowerBound
+        let gmMetaIdx = report.markdown.range(of: "## Match Metadata & Summary")?.lowerBound
+        let gmStatsIdx = report.markdown.range(of: "## Statistical & Engine Metrics")?.lowerBound
+        let gmPhaseIdx = report.markdown.range(of: "## Phase-by-Phase Technical Annotation")?.lowerBound
+        let gmClockIdx = report.markdown.range(of: "## Clock Management & Psychology")?.lowerBound
+        let gmTakeawaysIdx = report.markdown.range(of: "## Actionable Takeaways & Pattern Log")?.lowerBound
         let turnsIdx = report.markdown.range(of: "## Turn-by-Turn Chess Notation (Both Players)")?.lowerBound
 
         #expect(mistakesIdx != nil && recommendationsIdx != nil && fixIdx != nil && wellIdx != nil && analyticsIdx != nil && turnsIdx != nil)
-        if let mistakesIdx, let recommendationsIdx, let fixIdx, let wellIdx, let analyticsIdx, let turnsIdx {
+        #expect(gmMetaIdx != nil && gmStatsIdx != nil && gmPhaseIdx != nil && gmClockIdx != nil && gmTakeawaysIdx != nil)
+        if let mistakesIdx, let recommendationsIdx, let fixIdx, let wellIdx, let analyticsIdx,
+           let gmMetaIdx, let gmStatsIdx, let gmPhaseIdx, let gmClockIdx, let gmTakeawaysIdx, let turnsIdx {
             #expect(mistakesIdx < recommendationsIdx)
             #expect(recommendationsIdx < fixIdx)
             #expect(fixIdx < wellIdx)
             #expect(wellIdx < analyticsIdx)
-            #expect(analyticsIdx < turnsIdx)
+            #expect(analyticsIdx < gmMetaIdx)
+            #expect(gmMetaIdx < gmStatsIdx)
+            #expect(gmStatsIdx < gmPhaseIdx)
+            #expect(gmPhaseIdx < gmClockIdx)
+            #expect(gmClockIdx < gmTakeawaysIdx)
+            #expect(gmTakeawaysIdx < turnsIdx)
         }
     }
 

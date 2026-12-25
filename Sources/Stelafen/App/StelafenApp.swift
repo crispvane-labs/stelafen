@@ -57,19 +57,28 @@ final class StelafenAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     func configureWindowSizing(_ window: NSWindow) {
         guard window.styleMask.contains(.resizable), window.title != "About Stelafen" else { return }
-        let minH: CGFloat = (window.title == "Stelafen") ? 480 : 360
-        let minW: CGFloat = (window.title == "Stelafen") ? 420 : 620
+        let isBestMoveWindow = (window.title == "Best Move Recommendations")
+        let minH: CGFloat = (window.title == "Stelafen") ? 480 : (isBestMoveWindow ? 420 : 360)
+        let minW: CGFloat = (window.title == "Stelafen") ? 420 : (isBestMoveWindow ? 320 : 620)
         window.minSize = NSSize(width: minW, height: minH)
         window.delegate = self
 
-        // On first open of secondary windows (Settings, Match Reports, Help, Generated Chess Pieces),
-        // match the exact width & height of the main homepage window.
+        // On first open of secondary windows, match the exact dimensions of the main homepage window,
+        // except "Best Move Recommendations" which defaults to the sidebar panel size (360 × main height).
         if window.title != "Stelafen" && !firstOpenedWindowTitles.contains(window.title) {
             firstOpenedWindowTitles.insert(window.title)
             if let mainWindow = NSApp.windows.first(where: { $0.title == "Stelafen" }) {
                 var targetFrame = window.frame
-                targetFrame.size = mainWindow.frame.size
-                targetFrame.origin = mainWindow.frame.origin
+                if isBestMoveWindow {
+                    targetFrame.size = NSSize(width: 360, height: mainWindow.frame.height)
+                    targetFrame.origin = NSPoint(
+                        x: mainWindow.frame.maxX - 360,
+                        y: mainWindow.frame.origin.y
+                    )
+                } else {
+                    targetFrame.size = mainWindow.frame.size
+                    targetFrame.origin = mainWindow.frame.origin
+                }
                 window.setFrame(targetFrame, display: true)
             }
         }
@@ -157,6 +166,11 @@ struct StelafenApp: App {
             MatchReportReaderView(appState: appState)
         }
         .defaultSize(width: 960, height: 640)
+
+        Window("Best Move Recommendations", id: "best-move-recommendation") {
+            BestMoveRecommendationView(appState: appState)
+        }
+        .defaultSize(width: 360, height: 640)
 
         Window("Generated Chess Pieces", id: "generated-pieces") {
             GeneratedPiecesLibraryView(appState: appState)
@@ -248,6 +262,31 @@ struct StelafenMenuCommands: Commands {
             }
             .disabled(appState.board.turnRecords.isEmpty)
             .optionalKeyboardShortcut(appState.keyboardShortcut(for: .undoMove))
+
+            Divider()
+
+            Button("Best Move") {
+                _ = appState.highlightBestMove()
+            }
+            .disabled(appState.board.status.isGameOver)
+            .optionalKeyboardShortcut(appState.keyboardShortcut(for: .bestMove))
+
+            Button("Make Best Move") {
+                appState.makeBestMove()
+            }
+            .disabled(appState.board.status.isGameOver)
+            .optionalKeyboardShortcut(appState.keyboardShortcut(for: .makeBestMove))
+
+            Button("Best Move Recommendation") {
+                openWindow(id: "best-move-recommendation")
+                Task {
+                    await appState.generateAndSaveBestMoveRecommendation()
+                }
+            }
+            .disabled(appState.board.status.isGameOver || appState.isGeneratingBestMoveReport)
+            .optionalKeyboardShortcut(appState.keyboardShortcut(for: .bestMoveRecommendation))
+
+            Divider()
 
             Button("Generate Historical Pieces") {
                 openWindow(id: "main")

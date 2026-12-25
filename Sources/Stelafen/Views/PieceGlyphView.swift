@@ -182,20 +182,32 @@ public struct PieceGlyphView: View {
     public let piece: ChessPiece
     public let glyph: VectorPieceGlyph
     public let isLightSquare: Bool
+    public let isHighlightedBestMove: Bool
 
-    public init(piece: ChessPiece, glyph: VectorPieceGlyph, isLightSquare: Bool) {
+    public init(
+        piece: ChessPiece,
+        glyph: VectorPieceGlyph,
+        isLightSquare: Bool,
+        isHighlightedBestMove: Bool = false
+    ) {
         self.piece = piece
         self.glyph = glyph
         self.isLightSquare = isLightSquare
+        self.isHighlightedBestMove = isHighlightedBestMove
     }
 
     public var body: some View {
+        let isDarkMode = colorScheme == .dark
         let spec = PieceContrastSpec.resolve(
             pieceSide: piece.side,
             isLightSquare: isLightSquare,
-            isDarkMode: colorScheme == .dark
+            isDarkMode: isDarkMode
         )
-        let fillColor: Color = spec.fill == .pureBlack ? .black : .white
+        let monochromeFill: Color = spec.fill == .pureBlack ? .black : .white
+        let contrastingRed: Color = isDarkMode
+            ? Color(red: 1.0, green: 0.24, blue: 0.20)
+            : Color(red: 0.86, green: 0.12, blue: 0.12)
+        let fillColor: Color = isHighlightedBestMove ? contrastingRed : monochromeFill
         let outerColor: Color = spec.outerOutline == .pureBlack ? .black : .white
         let detailColor: Color = spec.innerDetailStroke == .pureBlack ? .black : .white
 

@@ -123,6 +123,17 @@ public final class MatchReportGeneratorService: Sendable {
             skillProfile: skillProfile
         )
 
+        let gmPostMatchSections = buildGrandmasterPostMatchSections(
+            board: board,
+            evaluations: evaluations,
+            evalByPly: evalByPly,
+            userSide: userSide,
+            isAIOpponent: isAIOpponent,
+            skillProfile: skillProfile,
+            dateStr: dateStr,
+            cityTZ: cityTZ
+        )
+
         let fullMarkdown = """
         \(headerSection)
         - **Coaching Source:** \(source)
@@ -130,6 +141,10 @@ public final class MatchReportGeneratorService: Sendable {
         ---
 
         \(finalCoaching)
+
+        ---
+
+        \(gmPostMatchSections)
 
         ---
 
@@ -298,5 +313,179 @@ public final class MatchReportGeneratorService: Sendable {
         - **Tactical Awareness:** Recorded **\(userEvals.filter { $0.quality == .blunder }.count)** blunders, **\(userEvals.filter { $0.quality == .mistake }.count)** mistakes, and **\(inaccuracies.count)** inaccuracies.
         - **Endgame & Material Control:** Before trading down into an endgame, check pawn structure and king proximity to passed pawns.
         """
+    }
+
+    private func buildGrandmasterPostMatchSections(
+        board: ChessBoard,
+        evaluations: [MoveEvaluationRecord],
+        evalByPly: [Int: MoveEvaluationRecord],
+        userSide: ChessSide,
+        isAIOpponent: Bool,
+        skillProfile: UserSkillProfile,
+        dateStr: String,
+        cityTZ: String
+    ) -> String {
+        let records = board.turnRecords
+        let totalFullMoves = (records.count + 1) / 2
+        let scoreCode: String
+        switch board.status {
+        case .checkmate(let w), .resigned(let w):
+            scoreCode = (w == .white) ? "1-0" : "0-1"
+        case .stalemate, .drawInsufficientMaterial, .drawFiftyMoveRule, .drawThreefoldRepetition:
+            scoreCode = "½-½"
+        case .inProgress:
+            scoreCode = "*"
+        }
+
+        let openingLabel = detectOpeningLabel(from: records)
+
+        // Per-side accuracy & ACPL
+        let whiteEvals = evaluations.filter { $0.side == .white }
+        let blackEvals = evaluations.filter { $0.side == .black }
+        let whiteACPL = averageCPL(whiteEvals)
+        let blackACPL = averageCPL(blackEvals)
+        let whiteAcc = accuracyPercent(fromACPL: whiteACPL)
+        let blackAcc = accuracyPercent(fromACPL: blackACPL)
+
+        // Phase ACPL breakdown (Opening: plies 1-16, Middlegame: 17-50, Endgame: 51+)
+        let openingEvals = evaluations.filter { $0.plyNumber <= 16 }
+        let middleEvals = evaluations.filter { $0.plyNumber > 16 && $0.plyNumber <= 50 }
+        let endgameEvals = evaluations.filter { $0.plyNumber > 50 }
+        let phaseLine = "Opening ACPL: `\(formatOpt(openingEvals))` · Middlegame ACPL: `\(formatOpt(middleEvals))` · Endgame ACPL: `\(formatOpt(endgameEvals))`"
+
+        // Classification tallies
+        func tallyLine(for list: [MoveEvaluationRecord], sideLabel: String) -> String {
+            let best = list.filter { $0.quality == .best }.count
+            let good = list.filter { $0.quality == .good }.count
+            let inacc = list.filter { $0.quality == .inaccuracy }.count
+            let mist = list.filter { $0.quality == .mistake }.count
+            let blun = list.filter { $0.quality == .blunder }.count
+            return "**\(sideLabel):** Best: \(best) | Good: \(good) | Inaccuracy: \(inacc) | Mistake: \(mist) | Blunder: \(blun)"
+        }
+
+        // Evaluation Graph timeline (compact swing summary)
+        let evalGraphSummary: String
+        if records.isEmpty {
+            evalGraphSummary = "No moves recorded yet."
+        } else {
+            let points = records.prefix(24).map { rec -> String in
+                let cpLoss = evalByPly[rec.plyNumber]?.centipawnLoss ?? 0
+                let bar: String
+                if cpLoss <= 20 { bar = "█" }
+                else if cpLoss <= 60 { bar = "▆" }
+                else if cpLoss <= 140 { bar = "▄" }
+                else { bar = "▂" }
+                return "\(rec.moveNumber)\(rec.side == .white ? "W" : "B"):\(rec.san)(\(bar))"
+            }
+            let suffix = records.count > 24 ? " … (\(records.count) total plies)" : ""
+            evalGraphSummary = "`" + points.joined(separator: " ") + "`" + suffix
+        }
+
+        // Critical turning points (top 3 highest centipawn-loss moves)
+        let topSwings = evaluations.sorted { $0.centipawnLoss > $1.centipawnLoss }.prefix(3)
+        let swingNotes: String
+        if topSwings.isEmpty {
+            swingNotes = "No major evaluation swings recorded; play remained steady across the recorded moves."
+        } else {
+            swingNotes = topSwings.map { ev in
+                let alt = ev.bestAlternativeUCI.map { " (stronger: `\($0)`)" } ?? ""
+                return "Ply \(ev.plyNumber) (`\(ev.san)`, \(ev.side.displayName)) lost \(ev.centipawnLoss) cp\(alt)"
+            }.joined(separator: "; ") + "."
+        }
+
+        let endgameNote: String
+        if records.count > 50 {
+            endgameNote = "The match reached an endgame phase (\(records.count - 50) endgame plies); evaluate king centralization, passed-pawn races, and rook activity on open files."
+        } else {
+            endgameNote = "The match concluded before a deep endgame (\(totalFullMoves) full moves); focus on clean simplification into favorable king-and-pawn structures when ahead."
+        }
+
+        // Clock Management & Psychology
+        let longestMove = records.max(by: { $0.durationSeconds < $1.durationSeconds })
+        let fastestMove = records.min(by: { $0.durationSeconds < $1.durationSeconds })
+        let avgAll = records.isEmpty ? 0.0 : records.reduce(0.0) { $0 + $1.durationSeconds } / Double(records.count)
+        let longestClockNote = longestMove.map {
+            "Longest think was **\(TurnClockFormatter.formattedDuration($0.durationSeconds))** on Move \($0.moveNumber) (\($0.side.displayName) `\($0.san)`)."
+        } ?? "No move durations recorded."
+        let fastestClockNote = fastestMove.map {
+            "Fastest reply was **\(TurnClockFormatter.formattedDuration($0.durationSeconds))** on Move \($0.moveNumber) (\($0.side.displayName) `\($0.san)`)."
+        } ?? ""
+
+        // Root cause error classification
+        let userEvals = evaluations.filter { $0.side == userSide }
+        let openingErrors = userEvals.filter { $0.plyNumber <= 16 && ($0.quality == .mistake || $0.quality == .blunder) }.count
+        let tacticalErrors = userEvals.filter { $0.plyNumber > 16 && ($0.quality == .mistake || $0.quality == .blunder) }.count
+        let rootCauseSummary: String
+        if openingErrors > 0 && tacticalErrors > 0 {
+            rootCauseSummary = "Mixed root causes: **\(openingErrors)** opening-phase error(s) and **\(tacticalErrors)** middlegame/endgame calculation error(s)."
+        } else if openingErrors > 0 {
+            rootCauseSummary = "Primary root cause: **Opening preparation / early development** (\(openingErrors) error(s) in the first 8 moves)."
+        } else if tacticalErrors > 0 {
+            rootCauseSummary = "Primary root cause: **Tactical calculation & threat scanning** (\(tacticalErrors) error(s) after move 8)."
+        } else {
+            rootCauseSummary = "Solid error control: **0** major mistakes or blunders recorded for \(userSide.displayName)."
+        }
+
+        let playersDesc = isAIOpponent
+            ? "Player (\(userSide.displayName)) vs Adaptive AI (~\(skillProfile.lastMatchEstimatedElo) Elo calibration)"
+            : "2-Player Local (White vs Black)"
+
+        return """
+        ## Match Metadata & Summary
+        - **Event & Player Details:** \(dateStr) (\(cityTZ)) — \(playersDesc); untimed / per-turn clock tracked.
+        - **Outcome & Opening:** Final score **\(scoreCode)** (\(board.status.displayText)), **\(totalFullMoves)** move(s) (\(records.count) plies). Opening system: **\(openingLabel)**.
+        - **Executive Summary:** \(board.status.displayText) after \(totalFullMoves) move(s). \(swingNotes)
+
+        ## Statistical & Engine Metrics
+        - **Accuracy & ACPL:** White Accuracy **\(String(format: "%.1f", whiteAcc))%** (ACPL `\(String(format: "%.1f", whiteACPL))`) · Black Accuracy **\(String(format: "%.1f", blackAcc))%** (ACPL `\(String(format: "%.1f", blackACPL))`). \(phaseLine).
+        - **Move Classification Breakdown:** \(tallyLine(for: whiteEvals, sideLabel: "White")) · \(tallyLine(for: blackEvals, sideLabel: "Black")).
+        - **Evaluation Graph (Move Quality Timeline):** \(evalGraphSummary)
+
+        ## Phase-by-Phase Technical Annotation
+        - **Opening & Theoretical Novelty:** Opening played: **\(openingLabel)**. Review early central control, minor-piece development, and king castling safety across the first 8 moves.
+        - **Middlegame & Critical Turning Points:** \(swingNotes)
+        - **Endgame & Conversion Technique:** \(endgameNote)
+
+        ## Clock Management & Psychology
+        - **Time Usage Analysis:** Average turn duration was **\(TurnClockFormatter.formattedDuration(avgAll))**. \(longestClockNote) \(fastestClockNote)
+        - **Human Thought Process vs. Reality:** Compare rushed replies against high-centipawn-loss turns to spot tunnel vision, missed opponent checks, or premature pawn pushes.
+
+        ## Actionable Takeaways & Pattern Log
+        - **Error Classification:** \(rootCauseSummary)
+        - **Future Study Priorities:** \(skillProfile.recurringFocusNote) Practice a consistent 3-step blunder check (checks, captures, undefended pieces) before every move.
+        """
+    }
+
+    private func averageCPL(_ list: [MoveEvaluationRecord]) -> Double {
+        guard !list.isEmpty else { return 0.0 }
+        return Double(list.reduce(0) { $0 + $1.centipawnLoss }) / Double(list.count)
+    }
+
+    private func accuracyPercent(fromACPL acpl: Double) -> Double {
+        max(0.0, min(100.0, 100.0 - acpl * 0.45))
+    }
+
+    private func formatOpt(_ list: [MoveEvaluationRecord]) -> String {
+        guard !list.isEmpty else { return "N/A" }
+        return String(format: "%.1f", averageCPL(list))
+    }
+
+    private func detectOpeningLabel(from records: [TurnRecord]) -> String {
+        let sans = records.prefix(4).map(\.san)
+        guard let first = sans.first else { return "Unplayed Opening" }
+        if sans.count >= 2 {
+            switch (sans[0], sans[1]) {
+            case ("e4", "e5"): return "Open Game (C20 — 1. e4 e5)"
+            case ("e4", "c5"): return "Sicilian Defense (B20 — 1. e4 c5)"
+            case ("e4", "e6"): return "French Defense (C00 — 1. e4 e6)"
+            case ("e4", "c6"): return "Caro-Kann Defense (B10 — 1. e4 c6)"
+            case ("d4", "d5"): return "Closed Game / Queen's Pawn (D00 — 1. d4 d5)"
+            case ("d4", "Nf6"): return "Indian Defense (A45 — 1. d4 Nf6)"
+            case ("c4", _): return "English Opening (A10 — 1. c4 \(sans[1]))"
+            case ("Nf3", _): return "Réti Opening (A04 — 1. Nf3 \(sans[1]))"
+            default: return "Custom Opening (1. \(sans[0]) \(sans[1]))"
+            }
+        }
+        return "Opening (1. \(first))"
     }
 }

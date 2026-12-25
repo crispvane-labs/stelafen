@@ -6,16 +6,22 @@ import StelafenCore
 @Observable
 public final class ReportFolderManager {
     private static let bookmarkKey = "stelafen.reportFolderBookmark"
+    private static let bestMoveBookmarkKey = "stelafen.bestMoveFolderBookmark"
 
     public private(set) var activeFolderURL: URL
     public private(set) var isUsingCustomFolder: Bool = false
     public private(set) var lastSavedReportURL: URL?
     public private(set) var folderStatusMessage: String?
 
+    public private(set) var customBestMoveFolderURL: URL?
+    public private(set) var lastSavedBestMoveURL: URL?
+    public private(set) var bestMoveFolderStatusMessage: String?
+
     public init() {
         let defaultDir = Self.defaultDocumentsReportsDirectory()
         self.activeFolderURL = defaultDir
         restoreBookmarkIfAvailable()
+        restoreBestMoveBookmarkIfAvailable()
     }
 
     public static func defaultDocumentsReportsDirectory() -> URL {
@@ -268,6 +274,110 @@ public final class ReportFolderManager {
         }
         try? FileManager.default.createDirectory(at: generatedPiecesRootURL, withIntermediateDirectories: true)
         NSWorkspace.shared.open(generatedPiecesRootURL)
+    }
+
+    // MARK: - Best Move Recommendations Nested Folder Storage
+
+    public var effectiveBestMoveBaseURL: URL {
+        customBestMoveFolderURL ?? activeFolderURL
+    }
+
+    public var bestMoveRecommendationsRootURL: URL {
+        effectiveBestMoveBaseURL.appendingPathComponent("Best Move Recommendations", isDirectory: true)
+    }
+
+    public var displayBestMoveFolderPath: String {
+        bestMoveRecommendationsRootURL.path
+    }
+
+    public func chooseBestMoveFolder() {
+        let panel = NSOpenPanel()
+        panel.title = "Choose Best Move Recommendations Folder"
+        panel.message = "Select the folder where Stelafen should save Best Move Recommendations Markdown files."
+        panel.prompt = "Select Folder"
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.directoryURL = effectiveBestMoveBaseURL
+
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        do {
+            let bookmark = try url.bookmarkData(
+                options: .withSecurityScope,
+                includingResourceValuesForKeys: nil,
+                relativeTo: nil
+            )
+            UserDefaults.standard.set(bookmark, forKey: Self.bestMoveBookmarkKey)
+            customBestMoveFolderURL = url
+            bestMoveFolderStatusMessage = "Best Move Recommendations will auto-save under: \(url.path)"
+        } catch {
+            bestMoveFolderStatusMessage = "Could not bookmark selected folder: \(error.localizedDescription)"
+        }
+    }
+
+    @discardableResult
+    public func saveBestMoveReport(_ report: GeneratedBestMoveReport) throws -> URL {
+        let baseURL = effectiveBestMoveBaseURL
+        let needsScope = (customBestMoveFolderURL != nil) || isUsingCustomFolder
+        let scoped = needsScope ? baseURL.startAccessingSecurityScopedResource() : false
+        defer {
+            if scoped { baseURL.stopAccessingSecurityScopedResource() }
+        }
+
+        let rootDir = baseURL.appendingPathComponent("Best Move Recommendations", isDirectory: true)
+        let matchDir = rootDir.appendingPathComponent(report.matchSubfolderName, isDirectory: true)
+        try FileManager.default.createDirectory(at: matchDir, withIntermediateDirectories: true)
+
+        let targetURL = matchDir.appendingPathComponent(report.filename)
+        try report.markdown.write(to: targetURL, atomically: true, encoding: .utf8)
+        lastSavedBestMoveURL = targetURL
+        bestMoveFolderStatusMessage = "Auto-saved \(report.filename)"
+        return targetURL
+    }
+
+    public func revealBestMoveFolderInFinder() {
+        let baseURL = effectiveBestMoveBaseURL
+        let needsScope = (customBestMoveFolderURL != nil) || isUsingCustomFolder
+        let scoped = needsScope ? baseURL.startAccessingSecurityScopedResource() : false
+        defer {
+            if scoped { baseURL.stopAccessingSecurityScopedResource() }
+        }
+        try? FileManager.default.createDirectory(at: bestMoveRecommendationsRootURL, withIntermediateDirectories: true)
+        if let lastFile = lastSavedBestMoveURL, FileManager.default.fileExists(atPath: lastFile.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([lastFile])
+        } else {
+            NSWorkspace.shared.open(bestMoveRecommendationsRootURL)
+        }
+    }
+
+    private func restoreBestMoveBookmarkIfAvailable() {
+        guard let data = UserDefaults.standard.data(forKey: Self.bestMoveBookmarkKey) else { return }
+        var isStale = false
+        guard let url = try? URL(
+            resolvingBookmarkData: data,
+            options: .withSecurityScope,
+            relativeTo: nil,
+            bookmarkDataIsStale: &isStale
+        ) else {
+            return
+        }
+        customBestMoveFolderURL = url
+        if isStale {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer {
+                if scoped { url.stopAccessingSecurityScopedResource() }
+            }
+            if scoped,
+               let refreshed = try? url.bookmarkData(
+                options: .withSecurityScope,
+                includingResourceValuesForKeys: nil,
+                relativeTo: nil
+               ) {
+                UserDefaults.standard.set(refreshed, forKey: Self.bestMoveBookmarkKey)
+            }
+        }
     }
 
     private func restoreBookmarkIfAvailable() {

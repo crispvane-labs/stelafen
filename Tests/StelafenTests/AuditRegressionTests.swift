@@ -280,4 +280,56 @@ struct AuditRegressionTests {
         SidebarPreferences.save(true, to: defaults)
         #expect(SidebarPreferences.load(from: defaults) == true)
     }
+
+    @Test("Best Move analysis, dynamic win %, 5-section GM report, match subfolder, filename, and shortcuts")
+    func bestMoveRecommendationSuite() async {
+        // 1. Dynamic win/draw/loss probabilities sum to 100% and shift with evaluation
+        let equalStats = WinProbabilityStats.fromWhiteCentipawns(0)
+        #expect(abs((equalStats.whiteWinPercent + equalStats.drawPercent + equalStats.blackWinPercent) - 100.0) < 0.2)
+        let whiteAdv = WinProbabilityStats.fromWhiteCentipawns(350)
+        #expect(whiteAdv.whiteWinPercent > equalStats.whiteWinPercent)
+        let blackAdv = WinProbabilityStats.fromWhiteCentipawns(-350)
+        #expect(blackAdv.blackWinPercent > equalStats.blackWinPercent)
+
+        // 2. Works for both White and Black turns
+        let sydney = TimeZone(identifier: "Australia/Sydney")!
+        let firstMoveTime = Date(timeIntervalSince1970: 1_798_224_213) // 2026-12-26 AEDT
+        var board = ChessBoard(startedAt: firstMoveTime)
+        let whiteAnalysis = BestMoveRecommendationService.analyzePosition(on: board, depth: 2)
+        #expect(whiteAnalysis?.sideToMove == .white)
+        #expect(whiteAnalysis?.bestCandidate.san.isEmpty == false)
+
+        _ = board.applyMove(ChessMove(from: ChessSquare(algebraic: "e2")!, to: ChessSquare(algebraic: "e4")!), at: firstMoveTime, timeZone: sydney)
+        let blackAnalysis = BestMoveRecommendationService.analyzePosition(on: board, depth: 2)
+        #expect(blackAnalysis?.sideToMove == .black)
+        #expect(blackAnalysis?.bestCandidate.san.isEmpty == false)
+
+        // 3. Offline GM report has all 5 required sections, filename template, and match-scoped subfolder
+        let service = BestMoveRecommendationService()
+        let report = await service.generateRecommendation(
+            board: board,
+            evaluations: [],
+            keys: [],
+            consentGranted: false,
+            generatedAt: firstMoveTime.addingTimeInterval(15),
+            timeZone: sydney
+        )
+        #expect(report != nil)
+        if let report {
+            #expect(report.filename.hasSuffix("_Stelafen_Best_Move.md"))
+            #expect(report.matchSubfolderName.hasSuffix(" Best Move Recommendations"))
+            #expect(BestMoveRecommendationService.isCompleteRecommendationMarkdown(report.markdown) == true)
+            #expect(report.markdown.contains("White Win:"))
+            #expect(report.markdown.contains("Black Win:"))
+        }
+
+        // 4. All three new shortcut actions exist and are unassigned by default
+        let suiteName = "stelafen.tests.bestmove.shortcuts.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let store = ShortcutMappingStore(defaults: defaults)
+        #expect(store.binding(for: .bestMove) == nil)
+        #expect(store.binding(for: .makeBestMove) == nil)
+        #expect(store.binding(for: .bestMoveRecommendation) == nil)
+    }
 }
