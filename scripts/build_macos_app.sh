@@ -47,9 +47,15 @@ fi
 
 xattr -cr "${APP_BUNDLE}" 2>/dev/null || true
 
-codesign --force --options runtime --sign "${SIGN_IDENTITY}" \
-  --entitlements "${ROOT_DIR}/AppBundle/Stelafen.entitlements" \
-  "${APP_BUNDLE}"
+if [[ "${SIGN_IDENTITY}" == "-" ]]; then
+  codesign --force --options runtime --sign - \
+    --entitlements "${ROOT_DIR}/AppBundle/Stelafen.entitlements" \
+    "${APP_BUNDLE}"
+else
+  codesign --force --options runtime --timestamp --sign "${SIGN_IDENTITY}" \
+    --entitlements "${ROOT_DIR}/AppBundle/Stelafen.entitlements" \
+    "${APP_BUNDLE}"
+fi
 
 codesign --verify --deep --strict "${APP_BUNDLE}"
 
