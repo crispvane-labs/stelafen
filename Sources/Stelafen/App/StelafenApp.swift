@@ -75,7 +75,7 @@ struct StelafenApp: App {
         Window("Settings", id: "settings") {
             SettingsView(appState: appState)
         }
-        .defaultSize(width: 680, height: 600)
+        .defaultSize(width: 840, height: 680)
 
         Window("Search Help", id: "help-search") {
             SearchHelpView()

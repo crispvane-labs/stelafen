@@ -94,6 +94,11 @@ public final class AppState {
     public var shortcutRevision: Int = 0
     public let launchAtLogin = LaunchAtLoginManager()
 
+    // Slice 3: Keychain-Backed Top-Down Fallback AI API Key Manager
+    public let apiKeyManager = APIKeyManager()
+    public let aiClient = AIFallbackClient()
+    public var apiKeyRevision: Int = 0
+
     // Slice 2: Live FIDE Chess Board State
     public var board: ChessBoard = ChessBoard()
     public var isBoardFlipped: Bool = false

@@ -144,11 +144,16 @@ public struct SettingsView: View {
                         }
                     }
                 }
+
+                // 5. AI API Keys (Top-Down Fallback List)
+                sectionCard(title: "AI API Keys (Top-Down Fallback)", palette: palette) {
+                    APIKeyListView(appState: appState)
+                }
             }
             .padding(24)
         }
         .background(palette.windowBackground)
-        .frame(minWidth: 640, minHeight: 560)
+        .frame(minWidth: 780, minHeight: 620)
         .onDisappear {
             stopRecording()
         }
