@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 final class StelafenAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var reopenMainWindowAction: (() -> Void)?
-    private var hasSizedSettingsWindowOnFirstOpen: Bool = false
+    private var firstOpenedWindowTitles: Set<String> = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
@@ -62,9 +62,10 @@ final class StelafenAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         window.minSize = NSSize(width: minW, height: minH)
         window.delegate = self
 
-        // On first open of the Settings window, match the exact width & height of the main homepage window
-        if window.title == "Settings" && !hasSizedSettingsWindowOnFirstOpen {
-            hasSizedSettingsWindowOnFirstOpen = true
+        // On first open of secondary windows (Settings, Match Reports, Help, Generated Chess Pieces),
+        // match the exact width & height of the main homepage window.
+        if window.title != "Stelafen" && !firstOpenedWindowTitles.contains(window.title) {
+            firstOpenedWindowTitles.insert(window.title)
             if let mainWindow = NSApp.windows.first(where: { $0.title == "Stelafen" }) {
                 var targetFrame = window.frame
                 targetFrame.size = mainWindow.frame.size
@@ -155,42 +156,42 @@ struct StelafenApp: App {
         Window("Match Reports", id: "match-report") {
             MatchReportReaderView(appState: appState)
         }
-        .defaultSize(width: 920, height: 600)
+        .defaultSize(width: 960, height: 640)
 
         Window("Generated Chess Pieces", id: "generated-pieces") {
             GeneratedPiecesLibraryView(appState: appState)
         }
-        .defaultSize(width: 780, height: 560)
+        .defaultSize(width: 960, height: 640)
 
         Window("Search Help", id: "help-search") {
             SearchHelpView()
         }
-        .defaultSize(width: 720, height: 500)
+        .defaultSize(width: 960, height: 640)
 
         Window("Features and Usage guide", id: HelpTopicID.featuresAndUsage.windowIdentifier) {
             HelpTopicWindowView(topic: .featuresAndUsage)
         }
-        .defaultSize(width: 580, height: 420)
+        .defaultSize(width: 960, height: 640)
 
         Window("Legal & Licenses", id: HelpTopicID.legalAndLicenses.windowIdentifier) {
             HelpTopicWindowView(topic: .legalAndLicenses)
         }
-        .defaultSize(width: 580, height: 420)
+        .defaultSize(width: 960, height: 640)
 
         Window("Privacy & Security", id: HelpTopicID.privacyAndSecurity.windowIdentifier) {
             HelpTopicWindowView(topic: .privacyAndSecurity)
         }
-        .defaultSize(width: 580, height: 420)
+        .defaultSize(width: 960, height: 640)
 
         Window("Report a Concern", id: HelpTopicID.reportAConcern.windowIdentifier) {
             HelpTopicWindowView(topic: .reportAConcern)
         }
-        .defaultSize(width: 580, height: 420)
+        .defaultSize(width: 960, height: 640)
 
         Window("Third Party Notices & Consent", id: HelpTopicID.thirdPartyNotices.windowIdentifier) {
             HelpTopicWindowView(topic: .thirdPartyNotices)
         }
-        .defaultSize(width: 580, height: 420)
+        .defaultSize(width: 960, height: 640)
     }
 }
 

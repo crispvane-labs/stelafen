@@ -50,6 +50,8 @@ public struct MonochromeActionButton: View {
         Button(action: action) {
             Text(labelText)
                 .font(.system(size: 13, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.82)
                 .foregroundStyle(fgColor)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
