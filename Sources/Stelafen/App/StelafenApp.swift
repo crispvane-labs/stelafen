@@ -82,6 +82,11 @@ struct StelafenApp: App {
         }
         .defaultSize(width: 920, height: 600)
 
+        Window("Generated Chess Pieces", id: "generated-pieces") {
+            GeneratedPiecesLibraryView(appState: appState)
+        }
+        .defaultSize(width: 780, height: 560)
+
         Window("Search Help", id: "help-search") {
             SearchHelpView()
         }
@@ -161,6 +166,11 @@ struct StelafenMenuCommands: Commands {
 
             Button("Open Match Reports...") {
                 openWindow(id: "match-report")
+            }
+
+            Button("Generated Chess Pieces...") {
+                appState.refreshSavedPieceSets()
+                openWindow(id: "generated-pieces")
             }
 
             Button("Resign Match") {

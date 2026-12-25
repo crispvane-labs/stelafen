@@ -117,6 +117,105 @@ public final class ReportFolderManager {
         NSWorkspace.shared.open(activeFolderURL)
     }
 
+    // MARK: - Generated Chess Pieces Nested Subfolder Storage (Same Root as Markdown Reports)
+
+    public var generatedPiecesRootURL: URL {
+        activeFolderURL.appendingPathComponent("Generated Chess Pieces", isDirectory: true)
+    }
+
+    public struct SavedPieceSetFolderRecord: Identifiable, Equatable, Sendable {
+        public let id: String
+        public let pieceSet: HistoricalPieceSet
+        public let folderURL: URL?
+
+        public init(pieceSet: HistoricalPieceSet, folderURL: URL?) {
+            self.id = folderURL?.path ?? pieceSet.id
+            self.pieceSet = pieceSet
+            self.folderURL = folderURL
+        }
+    }
+
+    /// Saves a generated chess piece set's offline image files (6 PNG + 6 SVG) and `piece_set.json`
+    /// into `<ActiveReportFolder>/Generated Chess Pieces/<Country>_<Year>_<Timestamp>/`.
+    @discardableResult
+    public func saveGeneratedPieceSet(
+        _ set: HistoricalPieceSet,
+        pngImages: [ChessPieceType: Data]
+    ) throws -> URL {
+        let scoped = isUsingCustomFolder ? activeFolderURL.startAccessingSecurityScopedResource() : false
+        defer {
+            if scoped { activeFolderURL.stopAccessingSecurityScopedResource() }
+        }
+
+        let folderName = HistoricalPieceSet.makeSubfolderName(
+            country: set.countryOfOrigin,
+            year: set.year,
+            date: set.generatedAt,
+            timeZone: .current
+        )
+        let targetDir = generatedPiecesRootURL.appendingPathComponent(folderName, isDirectory: true)
+        try FileManager.default.createDirectory(at: targetDir, withIntermediateDirectories: true)
+
+        // 1. Save offline piece_set.json metadata & vector paths
+        let jsonData = try JSONEncoder().encode(set)
+        try jsonData.write(to: targetDir.appendingPathComponent("piece_set.json"), options: .atomic)
+
+        // 2. Save crisp monochrome SVG and PNG image files for all 6 piece types
+        for type in ChessPieceType.allCases {
+            let svg = set.svgDocument(for: type)
+            try svg.write(to: targetDir.appendingPathComponent("\(type.rawValue).svg"), atomically: true, encoding: .utf8)
+            if let png = pngImages[type] {
+                try png.write(to: targetDir.appendingPathComponent("\(type.rawValue).png"), options: .atomic)
+            }
+        }
+
+        return targetDir
+    }
+
+    /// Lists all saved generated chess piece sets from `<ActiveReportFolder>/Generated Chess Pieces/`,
+    /// merged with any legacy cached sets from Application Support so prior generations remain accessible.
+    public func listSavedPieceSets(legacyFallbackSets: [HistoricalPieceSet] = []) -> [SavedPieceSetFolderRecord] {
+        let scoped = isUsingCustomFolder ? activeFolderURL.startAccessingSecurityScopedResource() : false
+        defer {
+            if scoped { activeFolderURL.stopAccessingSecurityScopedResource() }
+        }
+
+        var records: [SavedPieceSetFolderRecord] = []
+        var seenKeys: Set<String> = []
+
+        if let subdirs = try? FileManager.default.contentsOfDirectory(
+            at: generatedPiecesRootURL,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) {
+            let sortedDirs = subdirs.sorted { $0.lastPathComponent > $1.lastPathComponent }
+            for dir in sortedDirs {
+                let jsonURL = dir.appendingPathComponent("piece_set.json")
+                if let data = try? Data(contentsOf: jsonURL),
+                   let decoded = try? JSONDecoder().decode(HistoricalPieceSet.self, from: data) {
+                    records.append(SavedPieceSetFolderRecord(pieceSet: decoded, folderURL: dir))
+                    seenKeys.insert(decoded.id)
+                }
+            }
+        }
+
+        for legacy in legacyFallbackSets where !seenKeys.contains(legacy.id) {
+            records.append(SavedPieceSetFolderRecord(pieceSet: legacy, folderURL: nil))
+            seenKeys.insert(legacy.id)
+        }
+
+        return records
+    }
+
+    public func revealGeneratedPiecesRootInFinder() {
+        let scoped = isUsingCustomFolder ? activeFolderURL.startAccessingSecurityScopedResource() : false
+        defer {
+            if scoped { activeFolderURL.stopAccessingSecurityScopedResource() }
+        }
+        try? FileManager.default.createDirectory(at: generatedPiecesRootURL, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(generatedPiecesRootURL)
+    }
+
     private func restoreBookmarkIfAvailable() {
         guard let data = UserDefaults.standard.data(forKey: Self.bookmarkKey) else { return }
         var isStale = false

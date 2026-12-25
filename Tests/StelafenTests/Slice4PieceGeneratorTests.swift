@@ -145,4 +145,39 @@ struct Slice4PieceGeneratorTests {
         #expect(set2.glyph(for: .king).silhouettePath == "M 30 85 L 70 85 L 60 20 L 40 20 Z")
         #expect(set2.glyph(for: .pawn).silhouettePath == "M 35 85 L 65 85 L 55 30 L 45 30 Z")
     }
+
+    @Test("Subfolder naming, SVG image export, and natural-language piece library search work cleanly")
+    func subfolderNamingSVGExportAndNaturalLanguageSearch() {
+        let sydney = TimeZone(identifier: "Australia/Sydney")!
+        let fixedDate = Date(timeIntervalSince1970: 1_798_185_594)
+        let folder = HistoricalPieceSet.makeSubfolderName(country: "Singapore", year: "1981", date: fixedDate, timeZone: sydney)
+        #expect(folder.hasPrefix("Singapore_1981_2026-12-25_"))
+
+        let sgSet = HistoricalPieceSet(
+            countryOfOrigin: "Singapore",
+            year: "1981",
+            historicalNote: "Singapore modernist skyline silhouettes.",
+            generatedByLabel: "Gemini",
+            generatedAt: fixedDate,
+            pieces: HistoricalPieceSet.classicStaunton.pieces
+        )
+        let usaSet = HistoricalPieceSet(
+            countryOfOrigin: "USA",
+            year: "1981",
+            historicalNote: "1981 American architectural chess pieces.",
+            generatedByLabel: "Gemini",
+            generatedAt: fixedDate,
+            pieces: HistoricalPieceSet.classicStaunton.pieces
+        )
+
+        let svg = sgSet.svgDocument(for: .king)
+        #expect(svg.contains("<svg"))
+        #expect(svg.contains("viewBox=\"0 0 100 100\""))
+
+        let sets = [sgSet, usaSet]
+        #expect(GeneratedPiecesSearchEngine.search("chess pieces from Singapore in 1981", in: sets) == [sgSet])
+        #expect(GeneratedPiecesSearchEngine.search("USA 1981", in: sets) == [usaSet])
+        #expect(GeneratedPiecesSearchEngine.search("1981", in: sets).count == 2)
+        #expect(GeneratedPiecesSearchEngine.search("1981 -USA", in: sets) == [sgSet])
+    }
 }

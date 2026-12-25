@@ -99,10 +99,11 @@ public final class AppState {
     public let aiClient = AIFallbackClient()
     public var apiKeyRevision: Int = 0
 
-    // Slice 4: Historical Chess Piece Generator & Cache
+    // Slice 4: Historical Chess Piece Generator & Saved Subfolder Library
     public let pieceGenerator = PieceGeneratorService()
     public var activePieceSet: HistoricalPieceSet = .classicStaunton
     public var cachedPieceSets: [HistoricalPieceSet] = []
+    public var savedPieceSetRecords: [ReportFolderManager.SavedPieceSetFolderRecord] = []
     public var countryOfOriginInput: String = ""
     public var yearInput: String = ""
     public var isGeneratingPieces: Bool = false
@@ -136,7 +137,13 @@ public final class AppState {
         self.aiDataConsentGranted = UserDefaults.standard.bool(forKey: "stelafen.aiDataConsentGranted")
         self.shortcutStore = ShortcutMappingStore()
         self.cachedPieceSets = pieceGenerator.listCachedSets()
+        self.savedPieceSetRecords = reportFolderManager.listSavedPieceSets(legacyFallbackSets: self.cachedPieceSets)
         applyAppearance()
+    }
+
+    public func refreshSavedPieceSets() {
+        cachedPieceSets = pieceGenerator.listCachedSets()
+        savedPieceSetRecords = reportFolderManager.listSavedPieceSets(legacyFallbackSets: cachedPieceSets)
     }
 
     public func selectPieceSet(_ set: HistoricalPieceSet) {
@@ -161,13 +168,20 @@ public final class AppState {
                 bypassCache: bypassCache
             )
             activePieceSet = outcome.pieceSet
-            cachedPieceSets = pieceGenerator.listCachedSets()
+            let pngImages = PiecePNGExporter.renderAllPNGs(for: outcome.pieceSet)
+            var savedFolderName: String?
+            if let folderURL = try? reportFolderManager.saveGeneratedPieceSet(outcome.pieceSet, pngImages: pngImages) {
+                savedFolderName = folderURL.lastPathComponent
+            }
+            refreshSavedPieceSets()
+
+            let folderSuffix = savedFolderName.map { " Saved images to Generated Chess Pieces/\($0)." } ?? ""
             if outcome.fromCache {
-                pieceGeneratorStatus = "Loaded cached monochrome set: \(outcome.pieceSet.displayTitle)."
+                pieceGeneratorStatus = "Loaded cached monochrome set: \(outcome.pieceSet.displayTitle).\(folderSuffix)"
             } else if outcome.fallbackPieceCount > 0 {
-                pieceGeneratorStatus = "Generated \(outcome.pieceSet.displayTitle) via \(outcome.pieceSet.generatedByLabel) (\(outcome.fallbackPieceCount) piece(s) used Staunton fallback)."
+                pieceGeneratorStatus = "Generated \(outcome.pieceSet.displayTitle) via \(outcome.pieceSet.generatedByLabel) (\(outcome.fallbackPieceCount) piece(s) used Staunton fallback).\(folderSuffix)"
             } else {
-                pieceGeneratorStatus = "Generated \(outcome.pieceSet.displayTitle) via \(outcome.pieceSet.generatedByLabel)."
+                pieceGeneratorStatus = "Generated \(outcome.pieceSet.displayTitle) via \(outcome.pieceSet.generatedByLabel).\(folderSuffix)"
             }
         } catch {
             pieceGeneratorStatus = error.localizedDescription

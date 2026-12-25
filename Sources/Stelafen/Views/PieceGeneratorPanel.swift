@@ -3,6 +3,7 @@ import SwiftUI
 
 public struct PieceGeneratorPanel: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.openWindow) private var openWindow
     @Bindable var appState: AppState
 
     public init(appState: AppState) {
@@ -101,19 +102,13 @@ public struct PieceGeneratorPanel: View {
                     )
             }
 
-            if !appState.cachedPieceSets.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(appState.cachedPieceSets) { cached in
-                            MonochromeActionButton(
-                                cached.displayTitle,
-                                isSelected: appState.activePieceSet.id == cached.id
-                            ) {
-                                appState.selectPieceSet(cached)
-                            }
-                        }
-                    }
-                }
+            MonochromeActionButton(
+                "Generated Chess Pieces",
+                isSelected: appState.activePieceSet.id != HistoricalPieceSet.classicStaunton.id,
+                fullWidth: true
+            ) {
+                appState.refreshSavedPieceSets()
+                openWindow(id: "generated-pieces")
             }
         }
     }
