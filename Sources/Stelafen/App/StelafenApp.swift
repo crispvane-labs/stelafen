@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor
 final class StelafenAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var reopenMainWindowAction: (() -> Void)?
+    private var hasSizedSettingsWindowOnFirstOpen: Bool = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
@@ -60,6 +61,17 @@ final class StelafenAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let minW: CGFloat = (window.title == "Stelafen") ? 760 : 620
         window.minSize = NSSize(width: minW, height: minH)
         window.delegate = self
+
+        // On first open of the Settings window, match the exact width & height of the main homepage window
+        if window.title == "Settings" && !hasSizedSettingsWindowOnFirstOpen {
+            hasSizedSettingsWindowOnFirstOpen = true
+            if let mainWindow = NSApp.windows.first(where: { $0.title == "Stelafen" }) {
+                var targetFrame = window.frame
+                targetFrame.size = mainWindow.frame.size
+                targetFrame.origin = mainWindow.frame.origin
+                window.setFrame(targetFrame, display: true)
+            }
+        }
 
         if let screen = window.screen ?? NSScreen.main {
             let visible = screen.visibleFrame
@@ -138,7 +150,7 @@ struct StelafenApp: App {
         Window("Settings", id: "settings") {
             SettingsView(appState: appState)
         }
-        .defaultSize(width: 820, height: 560)
+        .defaultSize(width: 960, height: 640)
 
         Window("Match Reports", id: "match-report") {
             MatchReportReaderView(appState: appState)
