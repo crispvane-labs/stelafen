@@ -3,7 +3,7 @@ import StelafenCore
 import SwiftUI
 
 @MainActor
-final class StelafenAppDelegate: NSObject, NSApplicationDelegate {
+final class StelafenAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var reopenMainWindowAction: (() -> Void)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -11,11 +11,13 @@ final class StelafenAppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         DispatchQueue.main.async {
             self.sortTopLevelMenuBarAlphabetically()
+            self.configureMainWindowSizing()
         }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
         sortTopLevelMenuBarAlphabetically()
+        configureMainWindowSizing()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -23,6 +25,40 @@ final class StelafenAppDelegate: NSObject, NSApplicationDelegate {
             reopenMainWindowAction?()
         }
         return true
+    }
+
+    /// Ensures the main window can shrink freely vertically, never starts behind the Dock,
+    /// and fits cleanly above the Dock top ledge when zooming (double-clicking the title bar).
+    func configureMainWindowSizing() {
+        for window in NSApp.windows where window.title == "Stelafen" {
+            window.minSize = NSSize(width: 760, height: 480)
+            window.delegate = self
+            if let screen = window.screen ?? NSScreen.main {
+                let visible = screen.visibleFrame
+                var frame = window.frame
+                var changed = false
+                if frame.height > visible.height {
+                    frame.size.height = visible.height
+                    changed = true
+                }
+                if frame.minY < visible.minY {
+                    frame.origin.y = visible.minY
+                    changed = true
+                }
+                if frame.maxY > visible.maxY {
+                    frame.origin.y = visible.maxY - frame.height
+                    changed = true
+                }
+                if changed {
+                    window.setFrame(frame, display: true)
+                }
+            }
+        }
+    }
+
+    func windowWillUseStandardFrame(_ window: NSWindow, defaultFrame newFrame: NSRect) -> NSRect {
+        let visible = (window.screen ?? NSScreen.main)?.visibleFrame ?? newFrame
+        return visible
     }
 
     /// Enforces alphabetical ordering of all top-level menu bar headers immediately after the

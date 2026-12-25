@@ -137,13 +137,19 @@ public final class AppState {
         self.aiDataConsentGranted = UserDefaults.standard.bool(forKey: "stelafen.aiDataConsentGranted")
         self.shortcutStore = ShortcutMappingStore()
         self.cachedPieceSets = pieceGenerator.listCachedSets()
-        self.savedPieceSetRecords = reportFolderManager.listSavedPieceSets(legacyFallbackSets: self.cachedPieceSets)
+        self.savedPieceSetRecords = reportFolderManager.listSavedPieceSets(
+            legacyFallbackSets: self.cachedPieceSets,
+            renderPNGs: { PiecePNGExporter.renderAllPNGs(for: $0) }
+        )
         applyAppearance()
     }
 
     public func refreshSavedPieceSets() {
         cachedPieceSets = pieceGenerator.listCachedSets()
-        savedPieceSetRecords = reportFolderManager.listSavedPieceSets(legacyFallbackSets: cachedPieceSets)
+        savedPieceSetRecords = reportFolderManager.listSavedPieceSets(
+            legacyFallbackSets: cachedPieceSets,
+            renderPNGs: { PiecePNGExporter.renderAllPNGs(for: $0) }
+        )
     }
 
     public func selectPieceSet(_ set: HistoricalPieceSet) {

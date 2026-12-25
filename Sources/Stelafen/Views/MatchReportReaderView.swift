@@ -36,12 +36,14 @@ public struct MatchReportReaderView: View {
 
                 MonochromeActionButton("Choose Report Folder...") {
                     appState.reportFolderManager.chooseCustomFolder()
+                    appState.refreshSavedPieceSets()
                     refreshSavedReports()
                 }
 
                 if appState.reportFolderManager.isUsingCustomFolder {
                     MonochromeActionButton("Reset to Documents") {
                         appState.reportFolderManager.resetToDefaultFolder()
+                        appState.refreshSavedPieceSets()
                         refreshSavedReports()
                     }
                 }

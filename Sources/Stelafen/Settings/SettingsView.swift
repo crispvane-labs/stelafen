@@ -170,10 +170,12 @@ public struct SettingsView: View {
                     HStack(spacing: 10) {
                         MonochromeActionButton("Choose Report Folder...") {
                             appState.reportFolderManager.chooseCustomFolder()
+                            appState.refreshSavedPieceSets()
                         }
                         if appState.reportFolderManager.isUsingCustomFolder {
                             MonochromeActionButton("Reset to Documents") {
                                 appState.reportFolderManager.resetToDefaultFolder()
+                                appState.refreshSavedPieceSets()
                             }
                         }
                         MonochromeActionButton("Open Folder in Finder") {

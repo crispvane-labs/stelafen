@@ -172,9 +172,14 @@ public final class ReportFolderManager {
         return targetDir
     }
 
-    /// Lists all saved generated chess piece sets from `<ActiveReportFolder>/Generated Chess Pieces/`,
-    /// merged with any legacy cached sets from Application Support so prior generations remain accessible.
-    public func listSavedPieceSets(legacyFallbackSets: [HistoricalPieceSet] = []) -> [SavedPieceSetFolderRecord] {
+    /// Lists all saved generated chess piece sets from `<ActiveReportFolder>/Generated Chess Pieces/`.
+    /// Automatically exports any legacy cached sets (e.g. from Application Support) that do not yet
+    /// have a nested timestamped image subfolder in the active report folder so all previously generated
+    /// piece sets have real `.png`, `.svg`, and `piece_set.json` files inside `Generated Chess Pieces/`.
+    public func listSavedPieceSets(
+        legacyFallbackSets: [HistoricalPieceSet] = [],
+        renderPNGs: ((HistoricalPieceSet) -> [ChessPieceType: Data])? = nil
+    ) -> [SavedPieceSetFolderRecord] {
         let scoped = isUsingCustomFolder ? activeFolderURL.startAccessingSecurityScopedResource() : false
         defer {
             if scoped { activeFolderURL.stopAccessingSecurityScopedResource() }
@@ -199,12 +204,47 @@ public final class ReportFolderManager {
             }
         }
 
+        // Automatically export any legacy cached set that isn't yet written into Generated Chess Pieces/
         for legacy in legacyFallbackSets where !seenKeys.contains(legacy.id) {
+            if let renderPNGs {
+                let pngs = renderPNGs(legacy)
+                if let exportedDir = try? writePieceSetSubfolder(legacy, pngImages: pngs) {
+                    records.append(SavedPieceSetFolderRecord(pieceSet: legacy, folderURL: exportedDir))
+                    seenKeys.insert(legacy.id)
+                    continue
+                }
+            }
             records.append(SavedPieceSetFolderRecord(pieceSet: legacy, folderURL: nil))
             seenKeys.insert(legacy.id)
         }
 
         return records
+    }
+
+    private func writePieceSetSubfolder(
+        _ set: HistoricalPieceSet,
+        pngImages: [ChessPieceType: Data]
+    ) throws -> URL {
+        let folderName = HistoricalPieceSet.makeSubfolderName(
+            country: set.countryOfOrigin,
+            year: set.year,
+            date: set.generatedAt,
+            timeZone: .current
+        )
+        let targetDir = generatedPiecesRootURL.appendingPathComponent(folderName, isDirectory: true)
+        try FileManager.default.createDirectory(at: targetDir, withIntermediateDirectories: true)
+
+        let jsonData = try JSONEncoder().encode(set)
+        try jsonData.write(to: targetDir.appendingPathComponent("piece_set.json"), options: .atomic)
+
+        for type in ChessPieceType.allCases {
+            let svg = set.svgDocument(for: type)
+            try svg.write(to: targetDir.appendingPathComponent("\(type.rawValue).svg"), atomically: true, encoding: .utf8)
+            if let png = pngImages[type] {
+                try png.write(to: targetDir.appendingPathComponent("\(type.rawValue).png"), options: .atomic)
+            }
+        }
+        return targetDir
     }
 
     public func revealGeneratedPiecesRootInFinder() {

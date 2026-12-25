@@ -66,46 +66,44 @@ struct Slice6MatchReportTests {
         #expect(report.markdown.contains("00:03.0"))
         #expect(report.markdown.contains("00:04.5"))
 
-        // Verify key mistakes & improvement proposal appear at the top, and turn-by-turn notation is at the bottom
+        // Verify key mistakes & Improvement Recommendations appear at the top, and turn-by-turn notation is at the bottom
         let mistakesIdx = report.markdown.range(of: "## Key Mistakes & Turning Points")?.lowerBound
+        let recommendationsIdx = report.markdown.range(of: "## Improvement Recommendations")?.lowerBound
         let fixIdx = report.markdown.range(of: "## How to Fix Those Mistakes")?.lowerBound
-        let proposalIdx = report.markdown.range(of: "## Proposal to Improve & Prevent Recurring Mistakes")?.lowerBound
         let wellIdx = report.markdown.range(of: "## What You Did Well")?.lowerBound
         let analyticsIdx = report.markdown.range(of: "## Additional Analytical Areas")?.lowerBound
         let turnsIdx = report.markdown.range(of: "## Turn-by-Turn Chess Notation (Both Players)")?.lowerBound
 
-        #expect(mistakesIdx != nil && fixIdx != nil && proposalIdx != nil && wellIdx != nil && analyticsIdx != nil && turnsIdx != nil)
-        if let mistakesIdx, let fixIdx, let proposalIdx, let wellIdx, let analyticsIdx, let turnsIdx {
-            #expect(mistakesIdx < fixIdx)
-            #expect(fixIdx < proposalIdx)
-            #expect(proposalIdx < wellIdx)
+        #expect(mistakesIdx != nil && recommendationsIdx != nil && fixIdx != nil && wellIdx != nil && analyticsIdx != nil && turnsIdx != nil)
+        if let mistakesIdx, let recommendationsIdx, let fixIdx, let wellIdx, let analyticsIdx, let turnsIdx {
+            #expect(mistakesIdx < recommendationsIdx)
+            #expect(recommendationsIdx < fixIdx)
+            #expect(fixIdx < wellIdx)
             #expect(wellIdx < analyticsIdx)
             #expect(analyticsIdx < turnsIdx)
         }
     }
 
-    @Test("AI-assisted match report embeds AI coaching output and cites the key label")
+    @Test("AI-assisted match report embeds complete AI coaching and rejects truncated AI output cleanly")
     func aiAssistedMatchReport() async {
         let start = Date(timeIntervalSince1970: 1_798_182_300)
         var board = ChessBoard(startedAt: start)
         _ = board.applyMove(ChessMove(from: ChessSquare(algebraic: "d2")!, to: ChessSquare(algebraic: "d4")!), at: start.addingTimeInterval(2.0))
 
-        let aiBody = """
+        let completeAIBody = """
+        ## Key Mistakes & Turning Points
+        - None yet.
+        ## Improvement Recommendations
+        - Keep developing knights next.
+        ## How to Fix Those Mistakes
+        - Stay alert to central pawn breaks.
         ## What You Did Well
         - Solid central opening with 1. d4.
-        ## Mistakes & Turning Points
-        - None yet.
-        ## How to Fix Those Mistakes
-        - Keep developing knights next.
-        ## How to Improve Future Plays
-        - Practice central pawn tension.
         ## Additional Analytical Areas
         - Clean opening pacing.
         """
-        let transport = MockCoachTransport(coachingMarkdown: aiBody)
-        let service = MatchReportGeneratorService(aiClient: AIFallbackClient(transport: transport))
         let key = ResolvedAPIKey(id: UUID(), label: "Gemini Coach", provider: .gemini, secret: "AIzaMock")
-
+        let service = MatchReportGeneratorService(aiClient: AIFallbackClient(transport: MockCoachTransport(coachingMarkdown: completeAIBody)))
         let report = await service.generateReport(
             board: board,
             evaluations: [MoveEvaluationRecord(plyNumber: 1, side: .white, san: "d4", centipawnLoss: 5)],
@@ -117,8 +115,25 @@ struct Slice6MatchReportTests {
             consentGranted: true,
             generatedAt: start.addingTimeInterval(5.0)
         )
-
         #expect(report.coachingSource.contains("Gemini Coach"))
         #expect(report.markdown.contains("Solid central opening with 1. d4."))
+
+        // Truncated AI response ("Instead, developing") must be auto-completed with full structured sections
+        let truncatedBody = "## Key Mistakes & Turning Points\n* Move 6: Instead, developing"
+        let truncatedService = MatchReportGeneratorService(aiClient: AIFallbackClient(transport: MockCoachTransport(coachingMarkdown: truncatedBody)))
+        let recovered = await truncatedService.generateReport(
+            board: board,
+            evaluations: [MoveEvaluationRecord(plyNumber: 1, side: .white, san: "d4", centipawnLoss: 5)],
+            userSide: .white,
+            isAIOpponent: true,
+            pieceSetTitle: "Classic Staunton",
+            skillProfile: .initial,
+            keys: [key],
+            consentGranted: true,
+            generatedAt: start.addingTimeInterval(5.0)
+        )
+        #expect(recovered.markdown.contains("## Improvement Recommendations"))
+        #expect(recovered.markdown.contains("## Additional Analytical Areas"))
+        #expect(recovered.markdown.contains("## Turn-by-Turn Chess Notation (Both Players)"))
     }
 }

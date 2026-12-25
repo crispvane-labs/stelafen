@@ -36,159 +36,162 @@ public struct MainShellView: View {
 
                 ChessBoardView(appState: appState)
                     .aspectRatio(1, contentMode: .fit)
-                    .frame(maxWidth: 560, maxHeight: 560)
-
-                Spacer(minLength: 0)
+                    .frame(minWidth: 320, maxWidth: .infinity, minHeight: 320, maxHeight: .infinity)
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // Right: Inspector Sidebar (Historical Piece Sculptor + Match Controls + Turn-by-Turn Move Log)
-            VStack(alignment: .leading, spacing: 12) {
-                PieceGeneratorPanel(appState: appState)
+            // Right: Scrollable Inspector Sidebar (allows smooth vertical shrinking above Dock)
+            VStack(spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        PieceGeneratorPanel(appState: appState)
 
-                Divider()
-                    .overlay(palette.border)
+                        Divider()
+                            .overlay(palette.border)
 
-                Text("Match Controls")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(palette.primaryText)
-
-                // Adaptive skill & opponent mode selector
-                let _ = appState.skillProfileRevision
-                let profile = appState.skillManager.profile
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        MonochromeActionButton(
-                            "Play White",
-                            isSelected: appState.isAIOpponentEnabled && appState.userSide == .white,
-                            fullWidth: true
-                        ) {
-                            appState.startNewMatch(userSide: .white, vsAI: true)
-                        }
-                        MonochromeActionButton(
-                            "Play Black",
-                            isSelected: appState.isAIOpponentEnabled && appState.userSide == .black,
-                            fullWidth: true
-                        ) {
-                            appState.startNewMatch(userSide: .black, vsAI: true)
-                        }
-                        MonochromeActionButton(
-                            "2P Local",
-                            isSelected: !appState.isAIOpponentEnabled,
-                            fullWidth: true
-                        ) {
-                            appState.startNewMatch(vsAI: false)
-                        }
-                    }
-
-                    if appState.isAIOpponentEnabled {
-                        Text("Adaptive Target: ~\(profile.nextOpponentTargetElo) Elo (Last Match: \(profile.lastMatchEstimatedElo))")
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        Text("Match Controls")
+                            .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(palette.primaryText)
-                        if appState.isAIThinking {
-                            Text("AI opponent thinking...")
-                                .font(.system(size: 11, weight: .bold))
-                                .foregroundStyle(palette.primaryText)
-                        } else if let source = appState.lastOpponentMoveSource {
-                            Text("Last reply: \(source)")
-                                .font(.system(size: 10))
-                                .foregroundStyle(palette.primaryText)
-                        }
-                    }
-                }
 
-                HStack(spacing: 8) {
-                    MonochromeActionButton("New Match", fullWidth: true) {
-                        appState.startNewMatch()
-                    }
-                    MonochromeActionButton("Flip Board", isSelected: appState.isBoardFlipped, fullWidth: true) {
-                        appState.flipBoard()
-                    }
-                }
-
-                HStack(spacing: 8) {
-                    MonochromeActionButton("Undo", fullWidth: true) {
-                        appState.undoLastMove()
-                    }
-                    .disabled(appState.board.turnRecords.isEmpty)
-
-                    MonochromeActionButton("Resign", fullWidth: true) {
-                        appState.resignCurrentSide()
-                    }
-                    .disabled(appState.board.status.isGameOver)
-                }
-
-                Divider()
-                    .overlay(palette.border)
-
-                HStack {
-                    Text("Turn-by-Turn Log")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(palette.primaryText)
-                    Spacer()
-                    Text("\(appState.board.turnRecords.count) plies")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(palette.primaryText)
-                }
-
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        if appState.board.turnRecords.isEmpty {
-                            Text("Make a move on the chessboard to begin recording turn notation, timestamps, city timezone, and inter-turn duration.")
-                                .font(.system(size: 12))
-                                .foregroundStyle(palette.primaryText)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(10)
-                        } else {
-                            LazyVStack(alignment: .leading, spacing: 6) {
-                                ForEach(appState.board.turnRecords) { record in
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        HStack {
-                                            Text("\(record.moveNumber). \(record.side == .white ? "W" : "B") \(record.san)")
-                                                .font(.system(size: 13, weight: .bold, design: .monospaced))
-                                                .foregroundStyle(palette.primaryText)
-                                            Spacer()
-                                            Text("+\(TurnClockFormatter.formattedDuration(record.durationSeconds))")
-                                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                                                .foregroundStyle(palette.primaryText)
-                                        }
-                                        Text("\(record.dateString) \(record.timeString) · \(record.cityTimezoneCode)")
-                                            .font(.system(size: 10, design: .monospaced))
-                                            .foregroundStyle(palette.primaryText)
-                                    }
-                                    .padding(8)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                            .strokeBorder(palette.border, lineWidth: 1)
-                                    )
-                                    .id(record.id)
+                        // Adaptive skill & opponent mode selector
+                        let _ = appState.skillProfileRevision
+                        let profile = appState.skillManager.profile
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                MonochromeActionButton(
+                                    "Play White",
+                                    isSelected: appState.isAIOpponentEnabled && appState.userSide == .white,
+                                    fullWidth: true
+                                ) {
+                                    appState.startNewMatch(userSide: .white, vsAI: true)
+                                }
+                                MonochromeActionButton(
+                                    "Play Black",
+                                    isSelected: appState.isAIOpponentEnabled && appState.userSide == .black,
+                                    fullWidth: true
+                                ) {
+                                    appState.startNewMatch(userSide: .black, vsAI: true)
+                                }
+                                MonochromeActionButton(
+                                    "2P Local",
+                                    isSelected: !appState.isAIOpponentEnabled,
+                                    fullWidth: true
+                                ) {
+                                    appState.startNewMatch(vsAI: false)
                                 }
                             }
-                            .padding(8)
+
+                            if appState.isAIOpponentEnabled {
+                                Text("Adaptive Target: ~\(profile.nextOpponentTargetElo) Elo (Last Match: \(profile.lastMatchEstimatedElo))")
+                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(palette.primaryText)
+                                if appState.isAIThinking {
+                                    Text("AI opponent thinking...")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundStyle(palette.primaryText)
+                                } else if let source = appState.lastOpponentMoveSource {
+                                    Text("Last reply: \(source)")
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(palette.primaryText)
+                                }
+                            }
+                        }
+
+                        HStack(spacing: 8) {
+                            MonochromeActionButton("New Match", fullWidth: true) {
+                                appState.startNewMatch()
+                            }
+                            MonochromeActionButton("Flip Board", isSelected: appState.isBoardFlipped, fullWidth: true) {
+                                appState.flipBoard()
+                            }
+                        }
+
+                        HStack(spacing: 8) {
+                            MonochromeActionButton("Undo", fullWidth: true) {
+                                appState.undoLastMove()
+                            }
+                            .disabled(appState.board.turnRecords.isEmpty)
+
+                            MonochromeActionButton("Resign", fullWidth: true) {
+                                appState.resignCurrentSide()
+                            }
+                            .disabled(appState.board.status.isGameOver)
+                        }
+
+                        Divider()
+                            .overlay(palette.border)
+
+                        HStack {
+                            Text("Turn-by-Turn Log")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(palette.primaryText)
+                            Spacer()
+                            Text("\(appState.board.turnRecords.count) plies")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(palette.primaryText)
+                        }
+
+                        ScrollViewReader { proxy in
+                            ScrollView {
+                                if appState.board.turnRecords.isEmpty {
+                                    Text("Make a move on the chessboard to begin recording turn notation, timestamps, city timezone, and inter-turn duration.")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(palette.primaryText)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(10)
+                                } else {
+                                    LazyVStack(alignment: .leading, spacing: 6) {
+                                        ForEach(appState.board.turnRecords) { record in
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                HStack {
+                                                    Text("\(record.moveNumber). \(record.side == .white ? "W" : "B") \(record.san)")
+                                                        .font(.system(size: 13, weight: .bold, design: .monospaced))
+                                                        .foregroundStyle(palette.primaryText)
+                                                    Spacer()
+                                                    Text("+\(TurnClockFormatter.formattedDuration(record.durationSeconds))")
+                                                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                                        .foregroundStyle(palette.primaryText)
+                                                }
+                                                Text("\(record.dateString) \(record.timeString) · \(record.cityTimezoneCode)")
+                                                    .font(.system(size: 10, design: .monospaced))
+                                                    .foregroundStyle(palette.primaryText)
+                                            }
+                                            .padding(8)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                                    .strokeBorder(palette.border, lineWidth: 1)
+                                            )
+                                            .id(record.id)
+                                        }
+                                    }
+                                    .padding(8)
+                                }
+                            }
+                            .frame(minHeight: 110, maxHeight: 220)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(palette.border, lineWidth: 1.5)
+                            )
+                            .onChange(of: appState.board.turnRecords.count) { _, _ in
+                                if let lastID = appState.board.turnRecords.last?.id {
+                                    proxy.scrollTo(lastID, anchor: .bottom)
+                                }
+                            }
+                        }
+
+                        if let reportMsg = appState.reportStatusMessage {
+                            Text(reportMsg)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(palette.primaryText)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    .frame(maxHeight: .infinity)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .strokeBorder(palette.border, lineWidth: 1.5)
-                    )
-                    .onChange(of: appState.board.turnRecords.count) { _, _ in
-                        if let lastID = appState.board.turnRecords.last?.id {
-                            proxy.scrollTo(lastID, anchor: .bottom)
-                        }
-                    }
+                    .padding(14)
                 }
 
                 Divider()
                     .overlay(palette.border)
-
-                if let reportMsg = appState.reportStatusMessage {
-                    Text(reportMsg)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(palette.primaryText)
-                        .lineLimit(2)
-                }
 
                 HStack(spacing: 8) {
                     MonochromeActionButton("Match Report", fullWidth: true) {
@@ -201,16 +204,17 @@ public struct MainShellView: View {
                         openWindow(id: "help-search")
                     }
                 }
+                .padding(12)
             }
             .frame(width: 340)
-            .padding(16)
+            .frame(maxHeight: .infinity)
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(palette.border, lineWidth: 1.5)
             )
         }
-        .padding(20)
-        .frame(minWidth: 940, minHeight: 640)
+        .padding(16)
+        .frame(minWidth: 760, minHeight: 480)
         .background(palette.windowBackground)
         .onAppear {
             onRegisterReopen? {

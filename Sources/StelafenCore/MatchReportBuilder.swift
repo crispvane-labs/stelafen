@@ -71,15 +71,16 @@ public final class MatchReportGeneratorService: Sendable {
         if consentGranted && !keys.isEmpty && !board.turnRecords.isEmpty {
             let prompt = AIRequestPrompt(
                 systemPrompt: """
-                You are an encouraging, clear, plain-English chess coach writing a post-match report for an everyday player.
+                You are an encouraging, clear, plain-English chess coach writing a complete post-match report for an everyday player.
                 Use Markdown headings and concrete move numbers from the provided game log. Avoid dense chess jargon; explain ideas simply.
                 Put the most important actionable insights first using these exact 5 headings in this exact order:
                 ## Key Mistakes & Turning Points
+                ## Improvement Recommendations
                 ## How to Fix Those Mistakes
-                ## Proposal to Improve & Prevent Recurring Mistakes
                 ## What You Did Well
                 ## Additional Analytical Areas
                 Under "Additional Analytical Areas", briefly cover Opening & Development, Time Management & Pacing, Tactical Awareness, and Endgame/Material Control.
+                Keep each section concise (2–4 bullet points) so the entire report completes cleanly without truncation.
                 Do NOT repeat the full turn-by-turn notation table (it is automatically placed at the bottom of the report).
                 """,
                 userPrompt: """
@@ -90,12 +91,19 @@ public final class MatchReportGeneratorService: Sendable {
                 \(turnTable)
                 """,
                 expectJSON: false,
-                maxTokens: 1600
+                maxTokens: 8192
             )
 
             if let result = try? await aiClient.complete(prompt: prompt, keys: keys, consentGranted: consentGranted) {
-                coachingMarkdown = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                source = "AI Coach via \(result.usedKeyLabel) (\(result.usedProvider.displayName))"
+                let candidate = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if Self.isCompleteCoachingMarkdown(candidate) {
+                    coachingMarkdown = candidate
+                    source = "AI Coach via \(result.usedKeyLabel) (\(result.usedProvider.displayName))"
+                } else {
+                    // Guard against truncated AI output: fall back to complete local analytical report
+                    // (while noting the partial AI attempt was rejected for completeness)
+                    source = "Local Analytical Coach (AI output truncated — auto-completed)"
+                }
             }
         }
 
@@ -127,6 +135,15 @@ public final class MatchReportGeneratorService: Sendable {
             generatedAt: generatedAt,
             coachingSource: source
         )
+    }
+
+    public static func isCompleteCoachingMarkdown(_ text: String) -> Bool {
+        let lower = text.lowercased()
+        let hasMistakes = lower.contains("## key mistakes")
+        let hasRecommendations = lower.contains("## improvement recommendation")
+        let hasAnalytics = lower.contains("## additional analytical")
+        let endsCleanly = text.hasSuffix(".") || text.hasSuffix("!") || text.hasSuffix(")") || text.hasSuffix("`") || text.hasSuffix("*")
+        return hasMistakes && hasRecommendations && hasAnalytics && endsCleanly
     }
 
     private func buildTurnByTurnTable(
@@ -213,13 +230,13 @@ public final class MatchReportGeneratorService: Sendable {
         ## Key Mistakes & Turning Points
         \(mistakeSection)
 
-        ## How to Fix Those Mistakes
-        \(fixSection)
-
-        ## Proposal to Improve & Prevent Recurring Mistakes
+        ## Improvement Recommendations
         - **Primary Habit to Build:** \(skillProfile.recurringFocusNote)
         - **Pre-Move Prevention Checklist:** Before committing to each move, scan (1) opponent checks, (2) undefended pieces on both sides, and (3) tactical forks/pins created by your move.
         - **Adaptive Challenge:** Your next Stelafen match is calibrated to **~\(skillProfile.nextOpponentTargetElo) Elo** (slightly stronger than your estimated **~\(skillProfile.lastMatchEstimatedElo) Elo** last match) to reinforce these habits without feeling overwhelming.
+
+        ## How to Fix Those Mistakes
+        \(fixSection)
 
         ## What You Did Well
         \(wellSection)
