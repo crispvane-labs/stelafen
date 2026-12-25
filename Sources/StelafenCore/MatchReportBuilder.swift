@@ -73,13 +73,14 @@ public final class MatchReportGeneratorService: Sendable {
                 systemPrompt: """
                 You are an encouraging, clear, plain-English chess coach writing a post-match report for an everyday player.
                 Use Markdown headings and concrete move numbers from the provided game log. Avoid dense chess jargon; explain ideas simply.
-                Include these exact 5 headings:
-                ## What You Did Well
-                ## Mistakes & Turning Points
+                Put the most important actionable insights first using these exact 5 headings in this exact order:
+                ## Key Mistakes & Turning Points
                 ## How to Fix Those Mistakes
-                ## How to Improve Future Plays
+                ## Proposal to Improve & Prevent Recurring Mistakes
+                ## What You Did Well
                 ## Additional Analytical Areas
                 Under "Additional Analytical Areas", briefly cover Opening & Development, Time Management & Pacing, Tactical Awareness, and Endgame/Material Control.
+                Do NOT repeat the full turn-by-turn notation table (it is automatically placed at the bottom of the report).
                 """,
                 userPrompt: """
                 Player Side: \(userSide.displayName)
@@ -111,13 +112,13 @@ public final class MatchReportGeneratorService: Sendable {
 
         ---
 
-        ## Turn-by-Turn Chess Notation (Both Players)
-
-        \(turnTable)
+        \(finalCoaching)
 
         ---
 
-        \(finalCoaching)
+        ## Turn-by-Turn Chess Notation (Both Players)
+
+        \(turnTable)
         """
 
         return GeneratedMatchReport(
@@ -209,18 +210,19 @@ public final class MatchReportGeneratorService: Sendable {
         } ?? "No turns recorded yet."
 
         return """
-        ## What You Did Well
-        \(wellSection)
-
-        ## Mistakes & Turning Points
+        ## Key Mistakes & Turning Points
         \(mistakeSection)
 
         ## How to Fix Those Mistakes
         \(fixSection)
 
-        ## How to Improve Future Plays
-        - **Primary Focus for Next Match:** \(skillProfile.recurringFocusNote)
-        - **Adaptive Challenge:** Your next Stelafen match is calibrated to **~\(skillProfile.nextOpponentTargetElo) Elo** (slightly stronger than your estimated **~\(skillProfile.lastMatchEstimatedElo) Elo** last match) to stretch your calculation without feeling overwhelming.
+        ## Proposal to Improve & Prevent Recurring Mistakes
+        - **Primary Habit to Build:** \(skillProfile.recurringFocusNote)
+        - **Pre-Move Prevention Checklist:** Before committing to each move, scan (1) opponent checks, (2) undefended pieces on both sides, and (3) tactical forks/pins created by your move.
+        - **Adaptive Challenge:** Your next Stelafen match is calibrated to **~\(skillProfile.nextOpponentTargetElo) Elo** (slightly stronger than your estimated **~\(skillProfile.lastMatchEstimatedElo) Elo** last match) to reinforce these habits without feeling overwhelming.
+
+        ## What You Did Well
+        \(wellSection)
 
         ## Additional Analytical Areas
         - **Opening & Development:** Aim to develop knights and bishops toward the center and castle within the first 8–10 moves.

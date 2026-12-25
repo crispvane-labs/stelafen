@@ -65,11 +65,23 @@ struct Slice6MatchReportTests {
         #expect(report.markdown.contains("Sydney"))
         #expect(report.markdown.contains("00:03.0"))
         #expect(report.markdown.contains("00:04.5"))
-        #expect(report.markdown.contains("## What You Did Well"))
-        #expect(report.markdown.contains("## Mistakes & Turning Points"))
-        #expect(report.markdown.contains("## How to Fix Those Mistakes"))
-        #expect(report.markdown.contains("## How to Improve Future Plays"))
-        #expect(report.markdown.contains("## Additional Analytical Areas"))
+
+        // Verify key mistakes & improvement proposal appear at the top, and turn-by-turn notation is at the bottom
+        let mistakesIdx = report.markdown.range(of: "## Key Mistakes & Turning Points")?.lowerBound
+        let fixIdx = report.markdown.range(of: "## How to Fix Those Mistakes")?.lowerBound
+        let proposalIdx = report.markdown.range(of: "## Proposal to Improve & Prevent Recurring Mistakes")?.lowerBound
+        let wellIdx = report.markdown.range(of: "## What You Did Well")?.lowerBound
+        let analyticsIdx = report.markdown.range(of: "## Additional Analytical Areas")?.lowerBound
+        let turnsIdx = report.markdown.range(of: "## Turn-by-Turn Chess Notation (Both Players)")?.lowerBound
+
+        #expect(mistakesIdx != nil && fixIdx != nil && proposalIdx != nil && wellIdx != nil && analyticsIdx != nil && turnsIdx != nil)
+        if let mistakesIdx, let fixIdx, let proposalIdx, let wellIdx, let analyticsIdx, let turnsIdx {
+            #expect(mistakesIdx < fixIdx)
+            #expect(fixIdx < proposalIdx)
+            #expect(proposalIdx < wellIdx)
+            #expect(wellIdx < analyticsIdx)
+            #expect(analyticsIdx < turnsIdx)
+        }
     }
 
     @Test("AI-assisted match report embeds AI coaching output and cites the key label")
