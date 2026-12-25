@@ -267,4 +267,17 @@ struct AuditRegressionTests {
             Issue.record("Expected Cmd+Q to be rejected")
         }
     }
+
+    @Test("Sidebar visibility preference defaults to visible and persists hide/unhide state")
+    func sidebarVisibilityPersistence() {
+        let suiteName = "stelafen.tests.sidebar.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        #expect(SidebarPreferences.load(from: defaults) == true)
+        SidebarPreferences.save(false, to: defaults)
+        #expect(SidebarPreferences.load(from: defaults) == false)
+        SidebarPreferences.save(true, to: defaults)
+        #expect(SidebarPreferences.load(from: defaults) == true)
+    }
 }

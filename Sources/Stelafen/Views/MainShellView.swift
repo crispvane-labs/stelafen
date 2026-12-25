@@ -40,8 +40,9 @@ public struct MainShellView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // Right: Scrollable Inspector Sidebar (allows smooth vertical shrinking above Dock)
-            VStack(spacing: 0) {
+            // Right: Scrollable Inspector Sidebar (toggleable from titlebar sidebar button)
+            if appState.isSidebarVisible {
+                VStack(spacing: 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         PieceGeneratorPanel(appState: appState)
@@ -205,17 +206,35 @@ public struct MainShellView: View {
                     }
                 }
                 .padding(12)
+                }
+                .frame(width: 340)
+                .frame(maxHeight: .infinity)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(palette.border, lineWidth: 1.5)
+                )
+                .transition(.move(edge: .trailing).combined(with: .opacity))
             }
-            .frame(width: 340)
-            .frame(maxHeight: .infinity)
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(palette.border, lineWidth: 1.5)
-            )
         }
         .padding(16)
-        .frame(minWidth: 760, minHeight: 480)
+        .frame(minWidth: appState.isSidebarVisible ? 760 : 420, minHeight: 480)
         .background(palette.windowBackground)
+        .animation(.easeInOut(duration: 0.18), value: appState.isSidebarVisible)
+        .toolbar {
+            ToolbarItem(placement: .automatic) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        appState.toggleSidebar()
+                    }
+                } label: {
+                    Image(systemName: "sidebar.left")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(palette.primaryText)
+                }
+                .help(appState.isSidebarVisible ? "Hide Sidebar" : "Show Sidebar")
+                .accessibilityLabel(appState.isSidebarVisible ? "Hide Sidebar" : "Show Sidebar")
+            }
+        }
         .onAppear {
             onRegisterReopen? {
                 openWindow(id: "main")

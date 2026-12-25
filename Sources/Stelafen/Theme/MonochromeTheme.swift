@@ -100,6 +100,16 @@ public final class AppState {
         }
     }
 
+    public var isSidebarVisible: Bool {
+        didSet {
+            SidebarPreferences.save(isSidebarVisible)
+        }
+    }
+
+    public func toggleSidebar() {
+        isSidebarVisible.toggle()
+    }
+
     public let shortcutStore: ShortcutMappingStore
     public var shortcutRevision: Int = 0
     public let launchAtLogin = LaunchAtLoginManager()
@@ -145,6 +155,7 @@ public final class AppState {
     public init() {
         self.appearanceMode = AppearancePreferences.load()
         self.aiDataConsentGranted = UserDefaults.standard.bool(forKey: "stelafen.aiDataConsentGranted")
+        self.isSidebarVisible = SidebarPreferences.load()
         self.shortcutStore = ShortcutMappingStore()
         self.cachedPieceSets = pieceGenerator.listCachedSets()
         self.savedPieceSetRecords = reportFolderManager.listSavedPieceSets(

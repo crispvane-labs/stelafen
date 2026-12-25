@@ -111,3 +111,18 @@ public enum AppearancePreferences {
         defaults.set(mode.rawValue, forKey: storageKey)
     }
 }
+
+public enum SidebarPreferences {
+    public static let storageKey = "stelafen.isSidebarVisible"
+
+    public static func load(from defaults: UserDefaults = .standard) -> Bool {
+        if defaults.object(forKey: storageKey) == nil {
+            return true
+        }
+        return defaults.bool(forKey: storageKey)
+    }
+
+    public static func save(_ isVisible: Bool, to defaults: UserDefaults = .standard) {
+        defaults.set(isVisible, forKey: storageKey)
+    }
+}

@@ -58,7 +58,7 @@ final class StelafenAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     func configureWindowSizing(_ window: NSWindow) {
         guard window.styleMask.contains(.resizable), window.title != "About Stelafen" else { return }
         let minH: CGFloat = (window.title == "Stelafen") ? 480 : 360
-        let minW: CGFloat = (window.title == "Stelafen") ? 760 : 620
+        let minW: CGFloat = (window.title == "Stelafen") ? 420 : 620
         window.minSize = NSSize(width: minW, height: minH)
         window.delegate = self
 
@@ -220,6 +220,13 @@ struct StelafenMenuCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Button("Show Main Window") {
                 openWindow(id: "main")
+            }
+        }
+
+        // View -> Hide/Show Sidebar toggle synced with titlebar sidebar button
+        CommandGroup(replacing: .sidebar) {
+            Button(appState.isSidebarVisible ? "Hide Sidebar" : "Show Sidebar") {
+                appState.toggleSidebar()
             }
         }
 
