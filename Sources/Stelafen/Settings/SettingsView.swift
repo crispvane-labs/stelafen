@@ -1,0 +1,219 @@
+import AppKit
+import StelafenCore
+import SwiftUI
+
+public struct SettingsView: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Bindable var appState: AppState
+
+    @State private var recordingAction: AppShortcutAction?
+    @State private var conflictMessage: String?
+    @State private var eventMonitor: Any?
+
+    public init(appState: AppState) {
+        self.appState = appState
+    }
+
+    public var body: some View {
+        let palette = MonochromeColors(isDark: colorScheme == .dark)
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                Text("Settings")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(palette.primaryText)
+
+                // 1. Switch Light/Dark modes (including Auto mode)
+                sectionCard(title: "Switch Light/Dark modes", palette: palette) {
+                    Text("Choose how Stelafen renders its pure monochrome interface. Auto mode follows macOS appearance live.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(palette.primaryText)
+
+                    HStack(spacing: 10) {
+                        ForEach(AppAppearanceMode.allCases) { mode in
+                            MonochromeActionButton(
+                                mode.displayTitle,
+                                isSelected: appState.appearanceMode == mode
+                            ) {
+                                appState.appearanceMode = mode
+                            }
+                        }
+                    }
+                }
+
+                // 2. Launch app at Login
+                sectionCard(title: "Launch app at Login", palette: palette) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Start Stelafen automatically when you sign in to macOS.")
+                                .font(.system(size: 13))
+                                .foregroundStyle(palette.primaryText)
+                            Text("Status: \(appState.launchAtLogin.statusNote)")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(palette.primaryText)
+                        }
+                        Spacer()
+                        MonochromeActionButton(
+                            "Launch app at Login",
+                            isSelected: appState.launchAtLogin.isEnabled
+                        ) {
+                            appState.launchAtLogin.toggle()
+                        }
+                    }
+                }
+
+                // 3. Shortcut Mapping (all unassigned by default)
+                sectionCard(title: "Shortcut Mapping", palette: palette) {
+                    Text("All shortcut keys are unassigned by default. Click any action button below, then press your preferred key combination to assign it.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(palette.primaryText)
+
+                    if let conflictMessage {
+                        Text(conflictMessage)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(palette.primaryText)
+                            .padding(8)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                    .strokeBorder(palette.border, lineWidth: 1)
+                            )
+                    }
+
+                    let _ = appState.shortcutRevision
+                    VStack(spacing: 8) {
+                        ForEach(AppShortcutAction.allCases) { action in
+                            HStack(spacing: 10) {
+                                Text(action.title)
+                                    .font(.system(size: 13, weight: .medium))
+                                    .foregroundStyle(palette.primaryText)
+                                Spacer()
+
+                                let currentBinding = appState.shortcutStore.binding(for: action)
+                                let isRecordingThis = recordingAction == action
+                                let buttonLabel: String = {
+                                    if isRecordingThis {
+                                        return "Press keys... (Esc to cancel)"
+                                    }
+                                    return currentBinding?.displayString ?? "Unassigned — Click to Assign"
+                                }()
+
+                                MonochromeActionButton(
+                                    buttonLabel,
+                                    isSelected: isRecordingThis || currentBinding != nil
+                                ) {
+                                    startRecording(for: action)
+                                }
+
+                                if currentBinding != nil {
+                                    MonochromeActionButton("Clear", isSelected: false) {
+                                        appState.clearShortcut(for: action)
+                                        conflictMessage = nil
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HStack {
+                        Spacer()
+                        MonochromeActionButton("Reset All to Unassigned", isSelected: false) {
+                            stopRecording()
+                            appState.clearAllShortcuts()
+                            conflictMessage = nil
+                        }
+                    }
+                }
+
+                // 4. Third-Party AI Consent (Guideline 5.1.2(i))
+                sectionCard(title: "Third-Party AI Data Consent", palette: palette) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Allow sending chess positions (FEN), move history, and Country/Year prompts to your configured AI API provider.")
+                                .font(.system(size: 13))
+                                .foregroundStyle(palette.primaryText)
+                            Text("Stelafen remains playable offline even when disabled.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(palette.primaryText)
+                        }
+                        Spacer()
+                        MonochromeActionButton(
+                            appState.aiDataConsentGranted ? "AI Sharing Enabled" : "Enable AI Sharing",
+                            isSelected: appState.aiDataConsentGranted
+                        ) {
+                            appState.aiDataConsentGranted.toggle()
+                        }
+                    }
+                }
+            }
+            .padding(24)
+        }
+        .background(palette.windowBackground)
+        .frame(minWidth: 640, minHeight: 560)
+        .onDisappear {
+            stopRecording()
+        }
+    }
+
+    @ViewBuilder
+    private func sectionCard<Content: View>(
+        title: String,
+        palette: MonochromeColors,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(palette.primaryText)
+            content()
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.windowBackground)
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(palette.border, lineWidth: 1.5)
+        )
+    }
+
+    private func startRecording(for action: AppShortcutAction) {
+        stopRecording()
+        recordingAction = action
+        conflictMessage = nil
+
+        eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == 53 { // Escape
+                stopRecording()
+                return nil
+            }
+            guard let chars = event.charactersIgnoringModifiers?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !chars.isEmpty else {
+                return nil
+            }
+            let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+            let binding = ShortcutBinding(
+                key: chars,
+                command: flags.contains(.command),
+                shift: flags.contains(.shift),
+                option: flags.contains(.option),
+                control: flags.contains(.control)
+            )
+            let result = appState.assignShortcut(binding, to: action)
+            switch result {
+            case .assigned:
+                conflictMessage = nil
+            case .conflict(let existing):
+                conflictMessage = "\(binding.displayString) is already assigned to \(existing.title). Clear it first or choose another shortcut."
+            }
+            stopRecording()
+            return nil
+        }
+    }
+
+    private func stopRecording() {
+        if let monitor = eventMonitor {
+            NSEvent.removeMonitor(monitor)
+            eventMonitor = nil
+        }
+        recordingAction = nil
+    }
+}

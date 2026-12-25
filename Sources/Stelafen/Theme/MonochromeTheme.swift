@@ -1,0 +1,131 @@
+import AppKit
+import StelafenCore
+import SwiftUI
+
+public struct MonochromeColors: Sendable {
+    public let isDark: Bool
+
+    public var windowBackground: Color { isDark ? .black : .white }
+    public var primaryText: Color { isDark ? .white : .black }
+    public var border: Color { isDark ? .white : .black }
+    public var inverseBackground: Color { isDark ? .white : .black }
+    public var inverseText: Color { isDark ? .black : .white }
+
+    public init(isDark: Bool) {
+        self.isDark = isDark
+    }
+}
+
+public struct MonochromeActionButton: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    private let title: String
+    private let isSelected: Bool
+    private let fullWidth: Bool
+    private let action: () -> Void
+
+    @State private var isPressed = false
+
+    public init(
+        _ title: String,
+        isSelected: Bool = false,
+        fullWidth: Bool = false,
+        action: @escaping () -> Void
+    ) {
+        self.title = title
+        self.isSelected = isSelected
+        self.fullWidth = fullWidth
+        self.action = action
+    }
+
+    public var body: some View {
+        let isDark = colorScheme == .dark
+        let active = isSelected || isPressed
+        let spec = MonochromeButtonStyleSpec.resolve(isDarkMode: isDark, isSelectedOrActive: active)
+        let bgColor: Color = spec.background == .pureBlack ? .black : .white
+        let fgColor: Color = spec.foreground == .pureBlack ? .black : .white
+        let outlineColor: Color? = spec.outline.map { $0 == .pureBlack ? .black : .white }
+        let labelText = MonochromeButtonLabel.formatted(title, isActive: active)
+
+        Button(action: action) {
+            Text(labelText)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(fgColor)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 7)
+                .frame(maxWidth: fullWidth ? .infinity : nil)
+                .background(
+                    RoundedRectangle(cornerRadius: spec.cornerRadius, style: .continuous)
+                        .fill(bgColor)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: spec.cornerRadius, style: .continuous)
+                        .strokeBorder(outlineColor ?? .clear, lineWidth: outlineColor == nil ? 0 : 1.5)
+                )
+        }
+        .buttonStyle(.plain)
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { _ in isPressed = true }
+                .onEnded { _ in isPressed = false }
+        )
+        .accessibilityLabel(labelText)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
+    }
+}
+
+@MainActor
+@Observable
+public final class AppState {
+    public var appearanceMode: AppAppearanceMode {
+        didSet {
+            AppearancePreferences.save(appearanceMode)
+            applyAppearance()
+        }
+    }
+
+    public var aiDataConsentGranted: Bool {
+        didSet {
+            UserDefaults.standard.set(aiDataConsentGranted, forKey: "stelafen.aiDataConsentGranted")
+        }
+    }
+
+    public let shortcutStore: ShortcutMappingStore
+    public var shortcutRevision: Int = 0
+    public let launchAtLogin = LaunchAtLoginManager()
+
+    public init() {
+        self.appearanceMode = AppearancePreferences.load()
+        self.aiDataConsentGranted = UserDefaults.standard.bool(forKey: "stelafen.aiDataConsentGranted")
+        self.shortcutStore = ShortcutMappingStore()
+        applyAppearance()
+    }
+
+    public func applyAppearance() {
+        guard let app = NSApp else { return }
+        switch appearanceMode {
+        case .light:
+            app.appearance = NSAppearance(named: .aqua)
+        case .dark:
+            app.appearance = NSAppearance(named: .darkAqua)
+        case .auto:
+            app.appearance = nil
+        }
+    }
+
+    public func assignShortcut(_ binding: ShortcutBinding, to action: AppShortcutAction) -> ShortcutAssignmentResult {
+        let result = shortcutStore.assign(binding, to: action)
+        shortcutRevision += 1
+        return result
+    }
+
+    public func clearShortcut(for action: AppShortcutAction) {
+        shortcutStore.clear(action: action)
+        shortcutRevision += 1
+    }
+
+    public func clearAllShortcuts() {
+        shortcutStore.clearAll()
+        shortcutRevision += 1
+    }
+}

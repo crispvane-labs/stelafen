@@ -1,0 +1,28 @@
+# macOS & Xcode
+.DS_Store
+*.xcuserdatad
+*.xcscmblueprint
+*.xccheckout
+DerivedData/
+build/
+.build/
+.swiftpm/
+
+# Untracked release & local build bundles
+dist/
+*.app/
+*.dmg
+*.pkg
+*.ipa
+*.zip
+
+# Secrets & local environment
+.env
+.env.*
+*.p12
+*.p8
+*.cer
+*.mobileprovision
+*.provisionprofile
+*.jks
+*.keystore
