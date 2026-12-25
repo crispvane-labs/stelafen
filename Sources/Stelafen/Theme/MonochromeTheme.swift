@@ -99,6 +99,15 @@ public final class AppState {
     public let aiClient = AIFallbackClient()
     public var apiKeyRevision: Int = 0
 
+    // Slice 4: Historical Chess Piece Generator & Cache
+    public let pieceGenerator = PieceGeneratorService()
+    public var activePieceSet: HistoricalPieceSet = .classicStaunton
+    public var cachedPieceSets: [HistoricalPieceSet] = []
+    public var countryOfOriginInput: String = ""
+    public var yearInput: String = ""
+    public var isGeneratingPieces: Bool = false
+    public var pieceGeneratorStatus: String?
+
     // Slice 2: Live FIDE Chess Board State
     public var board: ChessBoard = ChessBoard()
     public var isBoardFlipped: Bool = false
@@ -107,7 +116,43 @@ public final class AppState {
         self.appearanceMode = AppearancePreferences.load()
         self.aiDataConsentGranted = UserDefaults.standard.bool(forKey: "stelafen.aiDataConsentGranted")
         self.shortcutStore = ShortcutMappingStore()
+        self.cachedPieceSets = pieceGenerator.listCachedSets()
         applyAppearance()
+    }
+
+    public func selectPieceSet(_ set: HistoricalPieceSet) {
+        activePieceSet = set
+        if !set.countryOfOrigin.isEmpty {
+            countryOfOriginInput = set.countryOfOrigin
+            yearInput = set.year
+        }
+        pieceGeneratorStatus = "Active piece skin: \(set.displayTitle) (\(set.generatedByLabel))."
+    }
+
+    public func generateHistoricalPieces(bypassCache: Bool = false) async {
+        isGeneratingPieces = true
+        defer { isGeneratingPieces = false }
+
+        do {
+            let outcome = try await pieceGenerator.generatePieceSet(
+                countryOfOrigin: countryOfOriginInput,
+                year: yearInput,
+                keys: apiKeyManager.resolvedFallbackChain(),
+                consentGranted: aiDataConsentGranted,
+                bypassCache: bypassCache
+            )
+            activePieceSet = outcome.pieceSet
+            cachedPieceSets = pieceGenerator.listCachedSets()
+            if outcome.fromCache {
+                pieceGeneratorStatus = "Loaded cached monochrome set: \(outcome.pieceSet.displayTitle)."
+            } else if outcome.fallbackPieceCount > 0 {
+                pieceGeneratorStatus = "Generated \(outcome.pieceSet.displayTitle) via \(outcome.pieceSet.generatedByLabel) (\(outcome.fallbackPieceCount) piece(s) used Staunton fallback)."
+            } else {
+                pieceGeneratorStatus = "Generated \(outcome.pieceSet.displayTitle) via \(outcome.pieceSet.generatedByLabel)."
+            }
+        } catch {
+            pieceGeneratorStatus = error.localizedDescription
+        }
     }
 
     public func playMove(_ move: ChessMove) {

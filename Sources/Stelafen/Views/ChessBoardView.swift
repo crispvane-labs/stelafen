@@ -132,9 +132,9 @@ public struct ChessBoardView: View {
                     .padding(6)
             }
 
-            // Piece vector glyph with inverse outline
+            // Piece vector glyph with inverse outline (from active historical or Staunton set)
             if let piece {
-                let glyph = ClassicStauntonVectors.glyph(for: piece.type)
+                let glyph = appState.activePieceSet.glyph(for: piece.type)
                 PieceGlyphView(piece: piece, glyph: glyph, isLightSquare: isLight)
                     .frame(width: size * 0.9, height: size * 0.9)
             }

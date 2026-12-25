@@ -42,8 +42,13 @@ public struct MainShellView: View {
             }
             .frame(maxWidth: .infinity)
 
-            // Right: Inspector Sidebar (Match Controls + Turn-by-Turn Move Log + Quick Settings)
-            VStack(alignment: .leading, spacing: 14) {
+            // Right: Inspector Sidebar (Historical Piece Sculptor + Match Controls + Turn-by-Turn Move Log)
+            VStack(alignment: .leading, spacing: 12) {
+                PieceGeneratorPanel(appState: appState)
+
+                Divider()
+                    .overlay(palette.border)
+
                 Text("Match Controls")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(palette.primaryText)

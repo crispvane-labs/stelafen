@@ -1,0 +1,107 @@
+import Foundation
+import Testing
+@testable import StelafenCore
+
+private actor CountingMockTransport: AITransport {
+    private(set) var callCount = 0
+    private let responseJSON: String
+
+    init(responseJSON: String) {
+        self.responseJSON = responseJSON
+    }
+
+    func send(_ request: URLRequest) async throws -> (Data, Int) {
+        callCount += 1
+        let wrapped = [
+            "candidates": [
+                ["content": ["parts": [["text": responseJSON]]]]
+            ]
+        ]
+        let data = try JSONSerialization.data(withJSONObject: wrapped)
+        return (data, 200)
+    }
+}
+
+@Suite("Slice 4 Historical Piece Generator & SVG Sanitizer Tests")
+struct Slice4PieceGeneratorTests {
+
+    @Test("SVGPathValidator accepts clean 0..100 vector paths and rejects malformed/out-of-bounds strings")
+    func svgPathValidation() {
+        #expect(SVGPathValidator.isValid("M 20 85 L 80 85 L 65 20 L 35 20 Z") == true)
+        #expect(SVGPathValidator.isValid("M 50 15 C 65 15 70 30 60 50 L 75 85 L 25 85 Z") == true)
+        #expect(SVGPathValidator.isValid("") == false)
+        #expect(SVGPathValidator.isValid("M 10 10") == false) // no draw command / too few coords
+        #expect(SVGPathValidator.isValid("M 0 0 L 9999 9999 Z") == false) // out of bounds
+        #expect(SVGPathValidator.isValid("<script>alert(1)</script>") == false)
+    }
+
+    @Test("PieceGeneratorService parses code-fenced AI JSON, sanitizes invalid pieces, and caches locally")
+    func generateParseFallbackAndCache() async throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("stelafen-piece-cache-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let validSilhouette = "M 30 85 L 70 85 L 60 25 L 40 25 Z"
+        let validDetail = "M 38 60 L 62 60"
+        let aiJSON = """
+        ```json
+        {
+          "historicalNote": "Edo-period lacquer and kabuto helmet silhouettes from 1600 Japan.",
+          "pieces": {
+            "king": { "silhouettePath": "\(validSilhouette)", "detailPaths": ["\(validDetail)"] },
+            "queen": { "silhouettePath": "\(validSilhouette)", "detailPaths": ["\(validDetail)"] },
+            "rook": { "silhouettePath": "\(validSilhouette)", "detailPaths": ["\(validDetail)"] },
+            "bishop": { "silhouettePath": "\(validSilhouette)", "detailPaths": ["\(validDetail)"] },
+            "knight": { "silhouettePath": "INVALID GARBAGE", "detailPaths": [] },
+            "pawn": { "silhouettePath": "\(validSilhouette)", "detailPaths": ["\(validDetail)"] }
+          }
+        }
+        ```
+        """
+
+        let transport = CountingMockTransport(responseJSON: aiJSON)
+        let service = PieceGeneratorService(
+            aiClient: AIFallbackClient(transport: transport),
+            cache: PieceSetCacheStore(directory: tempDir)
+        )
+        let key = ResolvedAPIKey(id: UUID(), label: "Gemini Primary", provider: .gemini, secret: "AIzaMock")
+
+        // First call hits AI transport
+        let outcome1 = try await service.generatePieceSet(
+            countryOfOrigin: "Japan",
+            year: "1600",
+            keys: [key],
+            consentGranted: true
+        )
+        #expect(outcome1.fromCache == false)
+        #expect(outcome1.fallbackPieceCount == 1) // knight fell back cleanly to Staunton
+        #expect(outcome1.pieceSet.displayTitle == "Japan · 1600")
+        #expect(outcome1.pieceSet.glyph(for: .king).silhouettePath == validSilhouette)
+        #expect(outcome1.pieceSet.glyph(for: .knight) == ClassicStauntonVectors.glyph(for: .knight))
+        #expect(await transport.callCount == 1)
+
+        // Second call with same Country + Year returns instantly from local cache (zero extra API calls)
+        let outcome2 = try await service.generatePieceSet(
+            countryOfOrigin: "  japan ",
+            year: "1600",
+            keys: [key],
+            consentGranted: true
+        )
+        #expect(outcome2.fromCache == true)
+        #expect(outcome2.pieceSet == outcome1.pieceSet)
+        #expect(await transport.callCount == 1)
+    }
+
+    @Test("PieceGeneratorService rejects empty Country of Origin or Year")
+    func missingInputsRejected() async {
+        let service = PieceGeneratorService()
+        do {
+            _ = try await service.generatePieceSet(countryOfOrigin: "", year: "1600", keys: [], consentGranted: true)
+            Issue.record("Expected missingCountryOrYear error")
+        } catch let err as PieceGeneratorError {
+            #expect(err == .missingCountryOrYear)
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
+    }
+}
