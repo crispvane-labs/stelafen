@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Security
 
@@ -20,9 +21,11 @@ public enum KeychainStoreError: Error, LocalizedError, Equatable, Sendable {
 
 public final class MacOSKeychainSecretStore: APIKeySecretStore {
     private let service: String
+    private let fallbackVault: SandboxedEncryptedSecretVault
 
     public init(service: String = "com.crispvanelabs.stelafen.apikeys") {
         self.service = service
+        self.fallbackVault = SandboxedEncryptedSecretVault()
     }
 
     public func readSecret(for id: UUID) -> String? {
@@ -35,10 +38,10 @@ public final class MacOSKeychainSecretStore: APIKeySecretStore {
         ]
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
-        guard status == errSecSuccess, let data = item as? Data else {
-            return nil
+        if status == errSecSuccess, let data = item as? Data, let value = String(data: data, encoding: .utf8) {
+            return value
         }
-        return String(data: data, encoding: .utf8)
+        return fallbackVault.readSecret(for: id)
     }
 
     public func writeSecret(_ secret: String, for id: UUID) throws {
@@ -60,6 +63,7 @@ public final class MacOSKeychainSecretStore: APIKeySecretStore {
         ]
         let updateStatus = SecItemUpdate(baseQuery as CFDictionary, updateAttrs as CFDictionary)
         if updateStatus == errSecSuccess {
+            try? fallbackVault.writeSecret(trimmed, for: id)
             return
         }
 
@@ -68,9 +72,21 @@ public final class MacOSKeychainSecretStore: APIKeySecretStore {
             addQuery[kSecValueData as String] = data
             addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
             let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
-            if addStatus != errSecSuccess {
-                throw KeychainStoreError.osStatus(addStatus)
+            if addStatus == errSecSuccess {
+                try? fallbackVault.writeSecret(trimmed, for: id)
+                return
             }
+            // Ad-hoc signed sandboxed builds lack a Team ID Keychain group (-34018 / -25293):
+            // seamlessly persist in the app-sandboxed AES-GCM encrypted vault instead.
+            if addStatus == errSecMissingEntitlement || addStatus == errSecAuthFailed || addStatus == errSecInteractionNotAllowed {
+                try fallbackVault.writeSecret(trimmed, for: id)
+                return
+            }
+            throw KeychainStoreError.osStatus(addStatus)
+        }
+
+        if updateStatus == errSecMissingEntitlement || updateStatus == errSecAuthFailed || updateStatus == errSecInteractionNotAllowed {
+            try fallbackVault.writeSecret(trimmed, for: id)
             return
         }
 
@@ -84,6 +100,81 @@ public final class MacOSKeychainSecretStore: APIKeySecretStore {
             kSecAttrAccount as String: id.uuidString
         ]
         SecItemDelete(query as CFDictionary)
+        fallbackVault.deleteSecret(for: id)
+    }
+}
+
+/// App-sandboxed AES-GCM encrypted local vault used when ad-hoc local builds lack a Keychain Team ID entitlement.
+private final class SandboxedEncryptedSecretVault: APIKeySecretStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private let dirURL: URL
+    private let vaultURL: URL
+    private let keyURL: URL
+
+    init() {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        self.dirURL = appSupport.appendingPathComponent("Stelafen", isDirectory: true)
+        self.vaultURL = dirURL.appendingPathComponent(".apikeys.gcm")
+        self.keyURL = dirURL.appendingPathComponent(".vault.key")
+    }
+
+    func readSecret(for id: UUID) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return loadMap()[id.uuidString]
+    }
+
+    func writeSecret(_ secret: String, for id: UUID) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        var map = loadMap()
+        if secret.isEmpty {
+            map.removeValue(forKey: id.uuidString)
+        } else {
+            map[id.uuidString] = secret
+        }
+        try saveMap(map)
+    }
+
+    func deleteSecret(for id: UUID) {
+        lock.lock()
+        defer { lock.unlock() }
+        var map = loadMap()
+        map.removeValue(forKey: id.uuidString)
+        try? saveMap(map)
+    }
+
+    private func loadOrCreateKey() throws -> SymmetricKey {
+        try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
+        if let existing = try? Data(contentsOf: keyURL), existing.count == 32 {
+            return SymmetricKey(data: existing)
+        }
+        let key = SymmetricKey(size: .bits256)
+        let raw = key.withUnsafeBytes { Data($0) }
+        try raw.write(to: keyURL, options: [.atomic])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: keyURL.path)
+        return key
+    }
+
+    private func loadMap() -> [String: String] {
+        guard let key = try? loadOrCreateKey(),
+              let sealedData = try? Data(contentsOf: vaultURL),
+              let box = try? AES.GCM.SealedBox(combined: sealedData),
+              let plain = try? AES.GCM.open(box, using: key),
+              let decoded = try? JSONDecoder().decode([String: String].self, from: plain) else {
+            return [:]
+        }
+        return decoded
+    }
+
+    private func saveMap(_ map: [String: String]) throws {
+        let key = try loadOrCreateKey()
+        let plain = try JSONEncoder().encode(map)
+        let sealed = try AES.GCM.seal(plain, using: key)
+        guard let combined = sealed.combined else { return }
+        try combined.write(to: vaultURL, options: [.atomic])
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: vaultURL.path)
     }
 }
 

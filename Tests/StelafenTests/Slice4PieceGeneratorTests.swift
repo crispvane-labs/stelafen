@@ -25,13 +25,14 @@ private actor CountingMockTransport: AITransport {
 @Suite("Slice 4 Historical Piece Generator & SVG Sanitizer Tests")
 struct Slice4PieceGeneratorTests {
 
-    @Test("SVGPathValidator accepts clean 0..100 vector paths and rejects malformed/out-of-bounds strings")
+    @Test("SVGPathValidator accepts clean vector paths including arcs/smooth curves and rejects malformed/out-of-bounds strings")
     func svgPathValidation() {
         #expect(SVGPathValidator.isValid("M 20 85 L 80 85 L 65 20 L 35 20 Z") == true)
         #expect(SVGPathValidator.isValid("M 50 15 C 65 15 70 30 60 50 L 75 85 L 25 85 Z") == true)
+        #expect(SVGPathValidator.isValid("M 50 20 A 15 15 0 1 0 65 35 L 70 85 L 30 85 Z") == true)
         #expect(SVGPathValidator.isValid("") == false)
-        #expect(SVGPathValidator.isValid("M 10 10") == false) // no draw command / too few coords
-        #expect(SVGPathValidator.isValid("M 0 0 L 9999 9999 Z") == false) // out of bounds
+        #expect(SVGPathValidator.isValid("M 10 10") == false)
+        #expect(SVGPathValidator.isValid("M 0 0 L 9999 9999 Z") == false)
         #expect(SVGPathValidator.isValid("<script>alert(1)</script>") == false)
     }
 

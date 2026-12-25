@@ -100,6 +100,45 @@ public enum SVGPathConverter {
                 currentX = nx
                 currentY = ny
 
+            case "S", "s":
+                guard let x2 = nextDouble(), let y2 = nextDouble(),
+                      let x = nextDouble(), let y = nextDouble() else { idx += 1; continue }
+                let isRel = (command == "s")
+                let c1 = pt(currentX, currentY)
+                let c2 = pt(isRel ? currentX + x2 : x2, isRel ? currentY + y2 : y2)
+                let nx = isRel ? currentX + x : x
+                let ny = isRel ? currentY + y : y
+                path.addCurve(to: pt(nx, ny), control1: c1, control2: c2)
+                currentX = nx
+                currentY = ny
+
+            case "T", "t":
+                guard let x = nextDouble(), let y = nextDouble() else { idx += 1; continue }
+                let nx = (command == "t") ? currentX + x : x
+                let ny = (command == "t") ? currentY + y : y
+                path.addLine(to: pt(nx, ny))
+                currentX = nx
+                currentY = ny
+
+            case "A", "a":
+                guard let rx = nextDouble(), let ry = nextDouble(),
+                      let _ = nextDouble(), let _ = nextDouble(), let sweep = nextDouble(),
+                      let x = nextDouble(), let y = nextDouble() else { idx += 1; continue }
+                let nx = (command == "a") ? currentX + x : x
+                let ny = (command == "a") ? currentY + y : y
+                // Approximate elliptical arc smoothly with a quadratic curve peaking perpendicular to chord
+                let midX = (currentX + nx) / 2.0
+                let midY = (currentY + ny) / 2.0
+                let dx = nx - currentX
+                let dy = ny - currentY
+                let chord = max(0.001, hypot(dx, dy))
+                let bulge = min(max(abs(rx), abs(ry)), chord * 0.6) * (sweep >= 0.5 ? 1.0 : -1.0)
+                let ctrlX = midX - (dy / chord) * bulge * 0.5
+                let ctrlY = midY + (dx / chord) * bulge * 0.5
+                path.addQuadCurve(to: pt(nx, ny), control: pt(ctrlX, ctrlY))
+                currentX = nx
+                currentY = ny
+
             default:
                 idx += 1
             }
@@ -170,7 +209,22 @@ public struct PieceGlyphView: View {
             )
             let scale = max(0.6, min(size.width, size.height) / 64.0)
 
-            let silhouette = SVGPathConverter.makePath(from: glyph.silhouettePath, in: rect)
+            let rawSilhouette = SVGPathConverter.makePath(from: glyph.silhouettePath, in: CGRect(x: 0, y: 0, width: 100, height: 100))
+            let bounds = rawSilhouette.boundingRect
+
+            // Auto-normalize any coordinate range cleanly into the target square rect
+            let transform: CGAffineTransform
+            if bounds.width > 1 && bounds.height > 1 && (bounds.minX < 0 || bounds.minY < 0 || bounds.maxX > 105 || bounds.maxY > 105) {
+                let fitScale = min(rect.width / bounds.width, rect.height / bounds.height)
+                let offsetX = rect.midX - bounds.midX * fitScale
+                let offsetY = rect.midY - bounds.midY * fitScale
+                transform = CGAffineTransform(translationX: offsetX, y: offsetY).scaledBy(x: fitScale, y: fitScale)
+            } else {
+                transform = CGAffineTransform(translationX: rect.minX, y: rect.minY)
+                    .scaledBy(x: rect.width / 100.0, y: rect.height / 100.0)
+            }
+
+            let silhouette = rawSilhouette.applying(transform)
 
             // 1. Bold inverse outline stroke
             context.stroke(
@@ -188,7 +242,8 @@ public struct PieceGlyphView: View {
 
             // 3. Crisp inner carved details
             for detail in glyph.detailPaths {
-                let detailPath = SVGPathConverter.makePath(from: detail, in: rect)
+                let rawDetail = SVGPathConverter.makePath(from: detail, in: CGRect(x: 0, y: 0, width: 100, height: 100))
+                let detailPath = rawDetail.applying(transform)
                 context.stroke(
                     detailPath,
                     with: .color(detailColor),

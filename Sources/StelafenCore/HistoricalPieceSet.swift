@@ -67,13 +67,13 @@ public struct HistoricalPieceSet: Codable, Equatable, Identifiable, Sendable {
 }
 
 public enum SVGPathValidator {
-    private static let allowedCommands = Set("MLHVCQZmlhvcqz")
+    private static let allowedCommands = Set("MLHVCQSTAZmlhvcqstaz")
 
-    /// Validates that an SVG path string contains only safe drawing commands and valid numeric
-    /// coordinates within a reasonable normalized 0...100 canvas, with at least a move + drawing command.
+    /// Validates that an SVG path string contains only safe drawing commands and valid finite
+    /// numeric coordinates, with at least a move + drawing command.
     public static func isValid(_ rawPath: String) -> Bool {
         let trimmed = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.count >= 8, trimmed.count <= 4000 else { return false }
+        guard trimmed.count >= 8, trimmed.count <= 8000 else { return false }
 
         var hasMove = false
         var hasDraw = false
@@ -83,7 +83,7 @@ public enum SVGPathValidator {
         func validateBuffer() -> Bool {
             guard !buffer.isEmpty else { return true }
             defer { buffer = "" }
-            guard let val = Double(buffer), val.isFinite, val >= -20, val <= 120 else {
+            guard let val = Double(buffer), val.isFinite, val >= -2000, val <= 2000 else {
                 return false
             }
             numberCount += 1
@@ -91,21 +91,21 @@ public enum SVGPathValidator {
         }
 
         for ch in trimmed {
-            if ch.isLetter {
+            if ch.isLetter && ch != "e" && ch != "E" {
                 guard allowedCommands.contains(ch) else { return false }
                 guard validateBuffer() else { return false }
                 if ch == "M" || ch == "m" { hasMove = true }
-                if ch == "L" || ch == "l" || ch == "C" || ch == "c" || ch == "Q" || ch == "q" || ch == "H" || ch == "h" || ch == "V" || ch == "v" {
+                if "LlCcQqSsTtHhVvAa".contains(ch) {
                     hasDraw = true
                 }
             } else if ch == "," || ch.isWhitespace {
                 guard validateBuffer() else { return false }
-            } else if ch == "-" {
-                if !buffer.isEmpty {
+            } else if ch == "-" || ch == "+" {
+                if !buffer.isEmpty && !buffer.hasSuffix("e") && !buffer.hasSuffix("E") {
                     guard validateBuffer() else { return false }
                 }
                 buffer.append(ch)
-            } else if ch.isNumber || ch == "." {
+            } else if ch.isNumber || ch == "." || ch == "e" || ch == "E" {
                 buffer.append(ch)
             } else {
                 return false
