@@ -16,39 +16,117 @@ public struct MainShellView: View {
         let palette = MonochromeColors(isDark: colorScheme == .dark)
 
         HStack(spacing: 20) {
-            // Left: Four-rounded-corner pure monochrome chessboard preview
+            // Left: Interactive Four-Rounded-Corner Pure Monochrome Chessboard
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text("Stelafen")
                         .font(.system(size: 20, weight: .bold))
                         .foregroundStyle(palette.primaryText)
                     Spacer()
-                    Text("Slice 1 — Monochrome Shell & Menu Foundation")
-                        .font(.system(size: 12, weight: .medium))
+                    Text(statusHeadline)
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(palette.primaryText)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(palette.border, lineWidth: 1.5)
+                        )
                 }
 
-                MonochromeBoardPreview(palette: palette)
+                ChessBoardView(appState: appState)
                     .aspectRatio(1, contentMode: .fit)
-                    .frame(maxWidth: 520, maxHeight: 520)
+                    .frame(maxWidth: 560, maxHeight: 560)
 
                 Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity)
 
-            // Right: Inspector Sidebar
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Appearance")
+            // Right: Inspector Sidebar (Match Controls + Turn-by-Turn Move Log + Quick Settings)
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Match Controls")
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(palette.primaryText)
 
                 HStack(spacing: 8) {
-                    ForEach(AppAppearanceMode.allCases) { mode in
-                        MonochromeActionButton(
-                            mode.displayTitle,
-                            isSelected: appState.appearanceMode == mode
-                        ) {
-                            appState.appearanceMode = mode
+                    MonochromeActionButton("New Match", fullWidth: true) {
+                        appState.startNewMatch()
+                    }
+                    MonochromeActionButton("Flip Board", isSelected: appState.isBoardFlipped, fullWidth: true) {
+                        appState.flipBoard()
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    MonochromeActionButton("Undo", fullWidth: true) {
+                        appState.undoLastMove()
+                    }
+                    .disabled(appState.board.turnRecords.isEmpty)
+
+                    MonochromeActionButton("Resign", fullWidth: true) {
+                        appState.resignCurrentSide()
+                    }
+                    .disabled(appState.board.status.isGameOver)
+                }
+
+                Divider()
+                    .overlay(palette.border)
+
+                HStack {
+                    Text("Turn-by-Turn Log")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(palette.primaryText)
+                    Spacer()
+                    Text("\(appState.board.turnRecords.count) plies")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(palette.primaryText)
+                }
+
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        if appState.board.turnRecords.isEmpty {
+                            Text("Make a move on the chessboard to begin recording turn notation, timestamps, city timezone, and inter-turn duration.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(palette.primaryText)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(10)
+                        } else {
+                            LazyVStack(alignment: .leading, spacing: 6) {
+                                ForEach(appState.board.turnRecords) { record in
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        HStack {
+                                            Text("\(record.moveNumber). \(record.side == .white ? "W" : "B") \(record.san)")
+                                                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                                                .foregroundStyle(palette.primaryText)
+                                            Spacer()
+                                            Text("+\(TurnClockFormatter.formattedDuration(record.durationSeconds))")
+                                                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                                .foregroundStyle(palette.primaryText)
+                                        }
+                                        Text("\(record.dateString) \(record.timeString) · \(record.cityTimezoneCode)")
+                                            .font(.system(size: 10, design: .monospaced))
+                                            .foregroundStyle(palette.primaryText)
+                                    }
+                                    .padding(8)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                            .strokeBorder(palette.border, lineWidth: 1)
+                                    )
+                                    .id(record.id)
+                                }
+                            }
+                            .padding(8)
+                        }
+                    }
+                    .frame(maxHeight: .infinity)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(palette.border, lineWidth: 1.5)
+                    )
+                    .onChange(of: appState.board.turnRecords.count) { _, _ in
+                        if let lastID = appState.board.turnRecords.last?.id {
+                            proxy.scrollTo(lastID, anchor: .bottom)
                         }
                     }
                 }
@@ -56,39 +134,16 @@ public struct MainShellView: View {
                 Divider()
                     .overlay(palette.border)
 
-                Text("Quick Controls")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(palette.primaryText)
-
-                MonochromeActionButton("Open Settings & Shortcut Mapping", fullWidth: true) {
-                    openWindow(id: "settings")
+                HStack(spacing: 8) {
+                    MonochromeActionButton("Settings", fullWidth: true) {
+                        openWindow(id: "settings")
+                    }
+                    MonochromeActionButton("Search Help", fullWidth: true) {
+                        openWindow(id: "help-search")
+                    }
                 }
-
-                MonochromeActionButton("Search Help", fullWidth: true) {
-                    openWindow(id: "help-search")
-                }
-
-                Divider()
-                    .overlay(palette.border)
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Next Build Slices")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(palette.primaryText)
-                    Text("• Slice 2: Interactive FIDE Chessboard & Turn Clocks\n• Slice 3: Top-Down Fallback AI API Key Manager\n• Slice 4: Country + Year Historical Piece Generator\n• Slice 5: Adaptive Elo Engine & AI Strategist\n• Slice 6: Timestamped Markdown Match Reports")
-                        .font(.system(size: 12))
-                        .foregroundStyle(palette.primaryText)
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(palette.border, lineWidth: 1.5)
-                )
-
-                Spacer()
             }
-            .frame(width: 320)
+            .frame(width: 340)
             .padding(16)
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -96,7 +151,7 @@ public struct MainShellView: View {
             )
         }
         .padding(20)
-        .frame(minWidth: 880, minHeight: 600)
+        .frame(minWidth: 940, minHeight: 640)
         .background(palette.windowBackground)
         .onAppear {
             onRegisterReopen? {
@@ -104,66 +159,15 @@ public struct MainShellView: View {
             }
         }
     }
-}
 
-private struct MonochromeBoardPreview: View {
-    let palette: MonochromeColors
-
-    var body: some View {
-        GeometryReader { geo in
-            let side = min(geo.size.width, geo.size.height)
-            let square = side / 8.0
-
-            VStack(spacing: 0) {
-                ForEach(0..<8, id: \.self) { rank in
-                    HStack(spacing: 0) {
-                        ForEach(0..<8, id: \.self) { file in
-                            let isLightSquare = (rank + file).isMultiple(of: 2)
-                            ZStack {
-                                Rectangle()
-                                    .fill(isLightSquare ? Color.white : Color.black)
-
-                                if rank == 0 && file == 4 {
-                                    InverseOutlinePreviewBadge(symbol: "♚", isWhitePiece: false, isLightSquare: isLightSquare)
-                                } else if rank == 7 && file == 4 {
-                                    InverseOutlinePreviewBadge(symbol: "♔", isWhitePiece: true, isLightSquare: isLightSquare)
-                                }
-                            }
-                            .frame(width: square, height: square)
-                        }
-                    }
-                }
-            }
-            .frame(width: side, height: side)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(palette.border, lineWidth: 2)
-            )
+    private var statusHeadline: String {
+        if appState.board.status.isGameOver {
+            return appState.board.status.displayText
         }
-        .accessibilityLabel("Stelafen four-rounded-corner monochrome chessboard preview")
-    }
-}
-
-private struct InverseOutlinePreviewBadge: View {
-    let symbol: String
-    let isWhitePiece: Bool
-    let isLightSquare: Bool
-
-    var body: some View {
-        let fillColor: Color = isWhitePiece ? .white : .black
-        let outlineColor: Color = isLightSquare ? .black : .white
-
-        ZStack {
-            Circle()
-                .fill(fillColor)
-                .padding(6)
-            Circle()
-                .strokeBorder(outlineColor, lineWidth: 2.5)
-                .padding(6)
-            Text(symbol)
-                .font(.system(size: 24, weight: .bold))
-                .foregroundStyle(isWhitePiece ? Color.black : Color.white)
+        let turn = "\(appState.board.sideToMove.displayName) to move"
+        if appState.board.isInCheck(side: appState.board.sideToMove) {
+            return "\(turn) — Check!"
         }
+        return turn
     }
 }

@@ -94,11 +94,35 @@ public final class AppState {
     public var shortcutRevision: Int = 0
     public let launchAtLogin = LaunchAtLoginManager()
 
+    // Slice 2: Live FIDE Chess Board State
+    public var board: ChessBoard = ChessBoard()
+    public var isBoardFlipped: Bool = false
+
     public init() {
         self.appearanceMode = AppearancePreferences.load()
         self.aiDataConsentGranted = UserDefaults.standard.bool(forKey: "stelafen.aiDataConsentGranted")
         self.shortcutStore = ShortcutMappingStore()
         applyAppearance()
+    }
+
+    public func playMove(_ move: ChessMove) {
+        _ = board.applyMove(move, at: Date(), timeZone: .current)
+    }
+
+    public func startNewMatch() {
+        board = ChessBoard(startedAt: Date())
+    }
+
+    public func undoLastMove() {
+        _ = board.undoLastMove()
+    }
+
+    public func resignCurrentSide() {
+        board.resign(side: board.sideToMove)
+    }
+
+    public func flipBoard() {
+        isBoardFlipped.toggle()
     }
 
     public func applyAppearance() {

@@ -138,10 +138,26 @@ struct StelafenMenuCommands: Commands {
 
         // Game menu (alphabetized alongside Edit, File, Help, Settings, View, Window)
         CommandMenu("Game") {
-            Button("New Match (Coming in Slice 2)") {
+            Button("New Match") {
+                appState.startNewMatch()
                 openWindow(id: "main")
             }
-            .disabled(true)
+
+            Button(MonochromeButtonLabel.formatted("Flip Chessboard", isActive: appState.isBoardFlipped)) {
+                appState.flipBoard()
+            }
+
+            Button("Undo Last Move") {
+                appState.undoLastMove()
+            }
+            .disabled(appState.board.turnRecords.isEmpty)
+
+            Divider()
+
+            Button("Resign Match") {
+                appState.resignCurrentSide()
+            }
+            .disabled(appState.board.status.isGameOver)
         }
 
         // Single-instance Settings menu on the same menu bar row as Help
