@@ -50,17 +50,8 @@ public struct SearchHelpView: View {
                 .frame(width: 240)
 
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(selectedTopic.menuTitle)
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(palette.primaryText)
-                        Text(selectedTopic.bodyMarkdown)
-                            .font(.system(size: 13))
-                            .foregroundStyle(palette.primaryText)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .padding(16)
+                    RenderedMarkdownView(markdown: selectedTopic.bodyMarkdown)
+                        .padding(16)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(
@@ -87,18 +78,8 @@ public struct HelpTopicWindowView: View {
         let palette = MonochromeColors(isDark: colorScheme == .dark)
 
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(topic.menuTitle)
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(palette.primaryText)
-
-                Text(topic.bodyMarkdown)
-                    .font(.system(size: 13))
-                    .foregroundStyle(palette.primaryText)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(24)
+            RenderedMarkdownView(markdown: topic.bodyMarkdown)
+                .padding(24)
         }
         .background(palette.windowBackground)
         .frame(minWidth: 540, minHeight: 380)
