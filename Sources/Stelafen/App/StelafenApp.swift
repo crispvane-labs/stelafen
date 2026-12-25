@@ -10,9 +10,19 @@ final class StelafenAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         NSApp.setActivationPolicy(.regular)
         applyBundleAppIcon()
         NSApp.activate(ignoringOtherApps: true)
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeKeyNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let window = note.object as? NSWindow else { return }
+            MainActor.assumeIsolated {
+                self?.configureWindowSizing(window)
+            }
+        }
         DispatchQueue.main.async {
             self.sortTopLevelMenuBarAlphabetically()
-            self.configureMainWindowSizing()
+            self.configureAllWindowsSizing()
         }
     }
 
@@ -25,7 +35,7 @@ final class StelafenAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
 
     func applicationDidBecomeActive(_ notification: Notification) {
         sortTopLevelMenuBarAlphabetically()
-        configureMainWindowSizing()
+        configureAllWindowsSizing()
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -35,31 +45,40 @@ final class StelafenAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         return true
     }
 
-    /// Ensures the main window can shrink freely vertically, never starts behind the Dock,
-    /// and fits cleanly above the Dock top ledge when zooming (double-clicking the title bar).
-    func configureMainWindowSizing() {
-        for window in NSApp.windows where window.title == "Stelafen" {
-            window.minSize = NSSize(width: 760, height: 480)
-            window.delegate = self
-            if let screen = window.screen ?? NSScreen.main {
-                let visible = screen.visibleFrame
-                var frame = window.frame
-                var changed = false
-                if frame.height > visible.height {
-                    frame.size.height = visible.height
-                    changed = true
-                }
-                if frame.minY < visible.minY {
-                    frame.origin.y = visible.minY
-                    changed = true
-                }
-                if frame.maxY > visible.maxY {
-                    frame.origin.y = visible.maxY - frame.height
-                    changed = true
-                }
-                if changed {
-                    window.setFrame(frame, display: true)
-                }
+    /// Ensures every resizable Stelafen window (Main, Settings, Match Reports, Generated Pieces, Help)
+    /// can shrink freely vertically, never sits behind the Dock, and fits cleanly above the Dock
+    /// top ledge when zooming (double-clicking the title bar).
+    func configureAllWindowsSizing() {
+        for window in NSApp.windows {
+            configureWindowSizing(window)
+        }
+    }
+
+    func configureWindowSizing(_ window: NSWindow) {
+        guard window.styleMask.contains(.resizable), window.title != "About Stelafen" else { return }
+        let minH: CGFloat = (window.title == "Stelafen") ? 480 : 360
+        let minW: CGFloat = (window.title == "Stelafen") ? 760 : 620
+        window.minSize = NSSize(width: minW, height: minH)
+        window.delegate = self
+
+        if let screen = window.screen ?? NSScreen.main {
+            let visible = screen.visibleFrame
+            var frame = window.frame
+            var changed = false
+            if frame.height > visible.height {
+                frame.size.height = visible.height
+                changed = true
+            }
+            if frame.minY < visible.minY {
+                frame.origin.y = visible.minY
+                changed = true
+            }
+            if frame.maxY > visible.maxY {
+                frame.origin.y = visible.maxY - frame.height
+                changed = true
+            }
+            if changed {
+                window.setFrame(frame, display: true)
             }
         }
     }
@@ -119,7 +138,7 @@ struct StelafenApp: App {
         Window("Settings", id: "settings") {
             SettingsView(appState: appState)
         }
-        .defaultSize(width: 840, height: 680)
+        .defaultSize(width: 820, height: 560)
 
         Window("Match Reports", id: "match-report") {
             MatchReportReaderView(appState: appState)

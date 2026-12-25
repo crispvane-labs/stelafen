@@ -187,7 +187,7 @@ public struct SettingsView: View {
             .padding(24)
         }
         .background(palette.windowBackground)
-        .frame(minWidth: 780, minHeight: 620)
+        .frame(minWidth: 680, minHeight: 360)
         .onDisappear {
             stopRecording()
         }

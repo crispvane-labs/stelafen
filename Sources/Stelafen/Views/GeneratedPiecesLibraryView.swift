@@ -93,7 +93,7 @@ public struct GeneratedPiecesLibraryView: View {
         }
         .padding(20)
         .background(palette.windowBackground)
-        .frame(minWidth: 740, minHeight: 520)
+        .frame(minWidth: 660, minHeight: 360)
         .onAppear {
             appState.refreshSavedPieceSets()
         }

@@ -160,7 +160,7 @@ public struct MatchReportReaderView: View {
         }
         .padding(20)
         .background(palette.windowBackground)
-        .frame(minWidth: 880, minHeight: 560)
+        .frame(minWidth: 740, minHeight: 360)
         .onAppear {
             refreshSavedReports(selectLatest: true)
         }
