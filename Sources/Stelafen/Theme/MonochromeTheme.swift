@@ -108,6 +108,18 @@ public final class AppState {
     public var isGeneratingPieces: Bool = false
     public var pieceGeneratorStatus: String?
 
+    // Slice 5: Adaptive Chess Engine & AI Strategist
+    public let skillManager = AdaptiveSkillManager()
+    public let aiStrategist = AIStrategistService()
+    public var isAIOpponentEnabled: Bool = true
+    public var userSide: ChessSide = .white
+    public var isAIThinking: Bool = false
+    public var lastOpponentMoveSource: String?
+    public var moveEvaluations: [MoveEvaluationRecord] = []
+    public var skillProfileRevision: Int = 0
+    private var hasRecordedCurrentMatchSkill: Bool = false
+    private var aiMoveTask: Task<Void, Never>?
+
     // Slice 2: Live FIDE Chess Board State
     public var board: ChessBoard = ChessBoard()
     public var isBoardFlipped: Bool = false
@@ -155,24 +167,131 @@ public final class AppState {
         }
     }
 
-    public func playMove(_ move: ChessMove) {
-        _ = board.applyMove(move, at: Date(), timeZone: .current)
+    public var isUserTurn: Bool {
+        if board.status.isGameOver { return false }
+        if !isAIOpponentEnabled { return true }
+        return board.sideToMove == userSide && !isAIThinking
     }
 
-    public func startNewMatch() {
+    public func playMove(_ move: ChessMove) {
+        let boardBefore = board
+        let movingSide = boardBefore.sideToMove
+
+        let bestBefore = ChessSearchEngine.topCandidateMoves(on: boardBefore, depth: 2, limit: 1).first
+
+        guard board.applyMove(move, at: Date(), timeZone: .current) else { return }
+
+        if let record = board.turnRecords.last {
+            let evalAfterWhite = ChessSearchEngine.evaluateWhitePerspective(board, depth: 1)
+            let evalAfterMover = movingSide == .white ? evalAfterWhite : -evalAfterWhite
+            let bestMoverScore = bestBefore?.centipawns ?? evalAfterMover
+            let cpLoss = max(0, bestMoverScore - evalAfterMover)
+            moveEvaluations.append(
+                MoveEvaluationRecord(
+                    plyNumber: record.plyNumber,
+                    side: movingSide,
+                    san: record.san,
+                    centipawnLoss: cpLoss,
+                    bestAlternativeUCI: bestBefore?.move.uciString
+                )
+            )
+        }
+
+        if board.status.isGameOver {
+            finalizeSkillCalibrationIfNeeded()
+            return
+        }
+
+        if isAIOpponentEnabled && board.sideToMove != userSide {
+            triggerAIOpponentMove()
+        }
+    }
+
+    public func startNewMatch(userSide: ChessSide? = nil, vsAI: Bool? = nil) {
+        aiMoveTask?.cancel()
+        aiMoveTask = nil
+        isAIThinking = false
+        if let userSide { self.userSide = userSide }
+        if let vsAI { self.isAIOpponentEnabled = vsAI }
+        isBoardFlipped = (self.isAIOpponentEnabled && self.userSide == .black)
         board = ChessBoard(startedAt: Date())
+        moveEvaluations = []
+        lastOpponentMoveSource = nil
+        hasRecordedCurrentMatchSkill = false
+
+        if isAIOpponentEnabled && board.sideToMove != self.userSide {
+            triggerAIOpponentMove()
+        }
     }
 
     public func undoLastMove() {
-        _ = board.undoLastMove()
+        aiMoveTask?.cancel()
+        aiMoveTask = nil
+        isAIThinking = false
+        hasRecordedCurrentMatchSkill = false
+
+        if isAIOpponentEnabled {
+            if board.undoLastMove(), !moveEvaluations.isEmpty {
+                moveEvaluations.removeLast()
+            }
+            if board.sideToMove != userSide && !board.turnRecords.isEmpty {
+                if board.undoLastMove(), !moveEvaluations.isEmpty {
+                    moveEvaluations.removeLast()
+                }
+            }
+        } else {
+            if board.undoLastMove(), !moveEvaluations.isEmpty {
+                moveEvaluations.removeLast()
+            }
+        }
     }
 
     public func resignCurrentSide() {
-        board.resign(side: board.sideToMove)
+        aiMoveTask?.cancel()
+        aiMoveTask = nil
+        isAIThinking = false
+        board.resign(side: isAIOpponentEnabled ? userSide : board.sideToMove)
+        finalizeSkillCalibrationIfNeeded()
     }
 
     public func flipBoard() {
         isBoardFlipped.toggle()
+    }
+
+    private func triggerAIOpponentMove() {
+        aiMoveTask?.cancel()
+        isAIThinking = true
+        let snapshotBoard = board
+        let profile = skillManager.profile
+        let keys = apiKeyManager.resolvedFallbackChain()
+        let consent = aiDataConsentGranted
+
+        aiMoveTask = Task { [weak self] in
+            guard let self else { return }
+            let decision = await self.aiStrategist.selectOpponentMove(
+                on: snapshotBoard,
+                profile: profile,
+                keys: keys,
+                consentGranted: consent
+            )
+            guard !Task.isCancelled else { return }
+            self.isAIThinking = false
+            if let decision {
+                self.lastOpponentMoveSource = decision.sourceDescription
+                self.playMove(decision.move)
+            }
+        }
+    }
+
+    private func finalizeSkillCalibrationIfNeeded() {
+        guard isAIOpponentEnabled, !hasRecordedCurrentMatchSkill else { return }
+        hasRecordedCurrentMatchSkill = true
+        _ = skillManager.recordCompletedMatch(
+            userSide: userSide,
+            gameStatus: board.status,
+            evaluations: moveEvaluations
+        )
+        skillProfileRevision += 1
     }
 
     public func applyAppearance() {

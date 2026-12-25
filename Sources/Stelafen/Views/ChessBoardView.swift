@@ -196,7 +196,7 @@ public struct ChessBoardView: View {
     }
 
     private func handleTap(on square: ChessSquare) {
-        guard !appState.board.status.isGameOver else { return }
+        guard appState.isUserTurn else { return }
 
         // If tapping a legal target of the currently selected piece, execute the move
         let matchingMoves = legalMovesFromSelection.filter { $0.to == square }

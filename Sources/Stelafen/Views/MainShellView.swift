@@ -53,6 +53,50 @@ public struct MainShellView: View {
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(palette.primaryText)
 
+                // Adaptive skill & opponent mode selector
+                let _ = appState.skillProfileRevision
+                let profile = appState.skillManager.profile
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 6) {
+                        MonochromeActionButton(
+                            "Play White",
+                            isSelected: appState.isAIOpponentEnabled && appState.userSide == .white,
+                            fullWidth: true
+                        ) {
+                            appState.startNewMatch(userSide: .white, vsAI: true)
+                        }
+                        MonochromeActionButton(
+                            "Play Black",
+                            isSelected: appState.isAIOpponentEnabled && appState.userSide == .black,
+                            fullWidth: true
+                        ) {
+                            appState.startNewMatch(userSide: .black, vsAI: true)
+                        }
+                        MonochromeActionButton(
+                            "2P Local",
+                            isSelected: !appState.isAIOpponentEnabled,
+                            fullWidth: true
+                        ) {
+                            appState.startNewMatch(vsAI: false)
+                        }
+                    }
+
+                    if appState.isAIOpponentEnabled {
+                        Text("Adaptive Target: ~\(profile.nextOpponentTargetElo) Elo (Last Match: \(profile.lastMatchEstimatedElo))")
+                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(palette.primaryText)
+                        if appState.isAIThinking {
+                            Text("AI opponent thinking...")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(palette.primaryText)
+                        } else if let source = appState.lastOpponentMoveSource {
+                            Text("Last reply: \(source)")
+                                .font(.system(size: 10))
+                                .foregroundStyle(palette.primaryText)
+                        }
+                    }
+                }
+
                 HStack(spacing: 8) {
                     MonochromeActionButton("New Match", fullWidth: true) {
                         appState.startNewMatch()
