@@ -1,0 +1,29 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-25T07:03:00Z",
+    "component": {
+      "type": "application",
+      "name": "Stelafen",
+      "version": "0.1.0",
+      "purl": "pkg:swift/com.crispvanelabs/stelafen@0.1.0",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "description": "Native SwiftUI + AppKit (Swift 6, App Sandbox) monochrome macOS AI chess application using first-party Apple macOS frameworks only."
+    }
+  },
+  "components": [],
+  "dependencies": [
+    {
+      "ref": "pkg:swift/com.crispvanelabs/stelafen@0.1.0",
+      "dependsOn": []
+    }
+  ]
+}
