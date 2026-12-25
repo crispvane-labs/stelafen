@@ -84,7 +84,7 @@ public final class PieceGeneratorService: Sendable {
             """,
             userPrompt: "Generate a complete 6-piece monochrome vector chess set in JSON format inspired by Country of Origin: \(country), Year: \(yr).",
             expectJSON: true,
-            maxTokens: 4096
+            maxTokens: 8192
         )
 
         let result: AICompletionResult
@@ -112,35 +112,86 @@ public final class PieceGeneratorService: Sendable {
         usedKeyLabel: String
     ) throws -> (HistoricalPieceSet, Int) {
         let cleaned = stripCodeFences(rawText)
-        guard let jsonStart = cleaned.firstIndex(of: "{"),
-              let jsonEnd = cleaned.lastIndex(of: "}") else {
-            throw PieceGeneratorError.invalidAIResponse
-        }
-        let jsonSlice = String(cleaned[jsonStart...jsonEnd])
-        guard let data = jsonSlice.data(using: .utf8),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let piecesDict = root["pieces"] as? [String: Any] else {
-            throw PieceGeneratorError.invalidAIResponse
+
+        var root: [String: Any]?
+        if let jsonStart = cleaned.firstIndex(of: "{"),
+           let jsonEnd = cleaned.lastIndex(of: "}"),
+           jsonStart < jsonEnd {
+            let jsonSlice = String(cleaned[jsonStart...jsonEnd])
+            if let data = jsonSlice.data(using: .utf8),
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                root = obj
+            }
         }
 
-        let note = (root["historicalNote"] as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            ?? "Historical monochrome chess silhouettes inspired by \(country) (\(year))."
+        // Extract piece dictionary flexibly from dictionary, array, or top-level keys
+        var normalizedPieceEntries: [ChessPieceType: [String: Any]] = [:]
+        var note = "Historical monochrome chess silhouettes inspired by \(country) (\(year))."
+
+        if let root {
+            if let rawNote = findString(in: root, keys: ["historicalNote", "historical_note", "note", "description"]) {
+                note = rawNote
+            }
+
+            // Case 1: nested dictionary under "pieces" / "pieceSet" / "chessPieces"
+            if let piecesDict = findDict(in: root, keys: ["pieces", "pieceSet", "piece_set", "chessPieces", "chess_pieces"]) {
+                for (k, v) in piecesDict {
+                    if let type = matchPieceType(k), let entry = coercePieceEntry(v) {
+                        normalizedPieceEntries[type] = entry
+                    }
+                }
+            }
+
+            // Case 2: nested array under "pieces" (e.g. [{"type": "king", "silhouettePath": "..."}])
+            if normalizedPieceEntries.isEmpty,
+               let piecesArray = findArray(in: root, keys: ["pieces", "pieceSet", "chessPieces"]) {
+                for item in piecesArray {
+                    if let dict = item as? [String: Any],
+                       let typeName = findString(in: dict, keys: ["type", "piece", "name", "role"]),
+                       let type = matchPieceType(typeName) {
+                        normalizedPieceEntries[type] = dict
+                    }
+                }
+            }
+
+            // Case 3: top-level piece keys directly on root (e.g. {"king": {...}, "queen": {...}})
+            if normalizedPieceEntries.isEmpty {
+                for (k, v) in root {
+                    if let type = matchPieceType(k), let entry = coercePieceEntry(v) {
+                        normalizedPieceEntries[type] = entry
+                    }
+                }
+            }
+        }
+
+        // Case 4: Truncated JSON fallback — recover any complete piece silhouettes via regex
+        if normalizedPieceEntries.isEmpty {
+            normalizedPieceEntries = recoverPiecesFromTruncatedText(cleaned)
+        }
+
+        guard !normalizedPieceEntries.isEmpty else {
+            throw PieceGeneratorError.invalidAIResponse
+        }
 
         var validatedPieces: [ChessPieceType: VectorPieceGlyph] = [:]
         var fallbackCount = 0
 
         for type in ChessPieceType.allCases {
-            if let entry = piecesDict[type.rawValue] as? [String: Any],
-               let sil = entry["silhouettePath"] as? String,
+            if let entry = normalizedPieceEntries[type],
+               let sil = findString(in: entry, keys: ["silhouettePath", "silhouette_path", "silhouette", "path", "d"]),
                SVGPathValidator.isValid(sil) {
-                let rawDetails = entry["detailPaths"] as? [String] ?? []
+                let rawDetails = findStringArray(in: entry, keys: ["detailPaths", "detail_paths", "details", "innerPaths", "inner_paths"])
                 let safeDetails = rawDetails.filter { SVGPathValidator.isValid($0) }
                 validatedPieces[type] = VectorPieceGlyph(silhouettePath: sil, detailPaths: safeDetails)
             } else {
                 validatedPieces[type] = ClassicStauntonVectors.glyph(for: type)
                 fallbackCount += 1
             }
+        }
+
+        // Require at least 1 valid AI-sculpted piece; otherwise treat as unparseable
+        guard fallbackCount < ChessPieceType.allCases.count else {
+            throw PieceGeneratorError.invalidAIResponse
         }
 
         let set = HistoricalPieceSet(
@@ -151,6 +202,78 @@ public final class PieceGeneratorService: Sendable {
             pieces: validatedPieces
         )
         return (set, fallbackCount)
+    }
+
+    private static func matchPieceType(_ rawKey: String) -> ChessPieceType? {
+        let lower = rawKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return ChessPieceType.allCases.first { $0.rawValue == lower }
+    }
+
+    private static func coercePieceEntry(_ value: Any) -> [String: Any]? {
+        if let dict = value as? [String: Any] {
+            return dict
+        }
+        if let pathString = value as? String {
+            return ["silhouettePath": pathString, "detailPaths": [String]()]
+        }
+        return nil
+    }
+
+    private static func findString(in dict: [String: Any], keys: [String]) -> String? {
+        let lowerMap = Dictionary(uniqueKeysWithValues: dict.map { ($0.key.lowercased(), $0.value) })
+        for key in keys {
+            if let val = lowerMap[key.lowercased()] as? String {
+                let trimmed = val.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { return trimmed }
+            }
+        }
+        return nil
+    }
+
+    private static func findDict(in dict: [String: Any], keys: [String]) -> [String: Any]? {
+        let lowerMap = Dictionary(uniqueKeysWithValues: dict.map { ($0.key.lowercased(), $0.value) })
+        for key in keys {
+            if let val = lowerMap[key.lowercased()] as? [String: Any] {
+                return val
+            }
+        }
+        return nil
+    }
+
+    private static func findArray(in dict: [String: Any], keys: [String]) -> [Any]? {
+        let lowerMap = Dictionary(uniqueKeysWithValues: dict.map { ($0.key.lowercased(), $0.value) })
+        for key in keys {
+            if let val = lowerMap[key.lowercased()] as? [Any] {
+                return val
+            }
+        }
+        return nil
+    }
+
+    private static func findStringArray(in dict: [String: Any], keys: [String]) -> [String] {
+        let lowerMap = Dictionary(uniqueKeysWithValues: dict.map { ($0.key.lowercased(), $0.value) })
+        for key in keys {
+            if let arr = lowerMap[key.lowercased()] as? [String] {
+                return arr
+            }
+            if let single = lowerMap[key.lowercased()] as? String, !single.isEmpty {
+                return [single]
+            }
+        }
+        return []
+    }
+
+    private static func recoverPiecesFromTruncatedText(_ text: String) -> [ChessPieceType: [String: Any]] {
+        var recovered: [ChessPieceType: [String: Any]] = [:]
+        for type in ChessPieceType.allCases {
+            let pattern = #""\#(type.rawValue)"\s*:\s*\{[^{}]*"(?:silhouettePath|silhouette_path|silhouette|path|d)"\s*:\s*"([^"]+)""#
+            if let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]),
+               let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
+               let pathRange = Range(match.range(at: 1), in: text) {
+                recovered[type] = ["silhouettePath": String(text[pathRange]), "detailPaths": [String]()]
+            }
+        }
+        return recovered
     }
 
     private static func stripCodeFences(_ input: String) -> String {

@@ -105,4 +105,44 @@ struct Slice4PieceGeneratorTests {
             Issue.record("Unexpected error: \(error)")
         }
     }
+
+    @Test("PieceGeneratorService parses alternate JSON shapes, truncated JSON, and strips Gemini thought parts")
+    func resilientParsingAndThoughtFiltering() throws {
+        // 1. Gemini thought-part filtering
+        let geminiPayload = """
+        {
+          "candidates": [{
+            "content": {
+              "parts": [
+                {"thought": true, "text": "Let me think about {USA 1981} motifs..."},
+                {"text": "{\\"king\\": {\\"path\\": \\"M 30 85 L 70 85 L 60 20 L 40 20 Z\\"}}"}
+              ]
+            }
+          }]
+        }
+        """
+        let extracted = AIFallbackClient.extractText(from: Data(geminiPayload.utf8), provider: .gemini)
+        #expect(extracted?.contains("Let me think") == false)
+
+        // 2. Top-level capitalized keys with alternate field names ("path", "details")
+        let altJSON = """
+        {
+          "description": "1981 USA modernist skyline silhouettes.",
+          "King": { "path": "M 30 85 L 70 85 L 60 15 L 40 15 Z", "details": ["M 40 50 L 60 50"] },
+          "Queen": { "silhouette": "M 25 85 L 75 85 L 65 20 L 35 20 Z" }
+        }
+        """
+        let (set1, fallbacks1) = try PieceGeneratorService.parseAIResponse(altJSON, country: "USA", year: "1981", usedKeyLabel: "Test")
+        #expect(set1.historicalNote == "1981 USA modernist skyline silhouettes.")
+        #expect(fallbacks1 == 4) // 2 valid AI pieces + 4 Staunton fallbacks
+
+        // 3. Truncated JSON recovery (missing closing braces)
+        let truncated = """
+        {"historicalNote":"USA 1981","pieces":{"king":{"silhouettePath":"M 30 85 L 70 85 L 60 20 L 40 20 Z","detailPaths":[]},"pawn":{"silhouettePath":"M 35 85 L 65 85 L 55 30 L 45 30 Z"
+        """
+        let (set2, fallbacks2) = try PieceGeneratorService.parseAIResponse(truncated, country: "USA", year: "1981", usedKeyLabel: "Test")
+        #expect(fallbacks2 == 4)
+        #expect(set2.glyph(for: .king).silhouettePath == "M 30 85 L 70 85 L 60 20 L 40 20 Z")
+        #expect(set2.glyph(for: .pawn).silhouettePath == "M 35 85 L 65 85 L 55 30 L 45 30 Z")
+    }
 }

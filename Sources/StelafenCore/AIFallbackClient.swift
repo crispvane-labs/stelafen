@@ -194,6 +194,9 @@ public final class AIFallbackClient: Sendable {
             if prompt.expectJSON {
                 generationConfig["responseMimeType"] = "application/json"
             }
+            if resolvedModel.contains("2.5") {
+                generationConfig["thinkingConfig"] = ["thinkingBudget": 0]
+            }
             let body: [String: Any] = [
                 "systemInstruction": [
                     "parts": [["text": prompt.systemPrompt]]
@@ -290,8 +293,12 @@ public final class AIFallbackClient: Sendable {
                   let parts = content["parts"] as? [[String: Any]] else {
                 return nil
             }
-            let combined = parts.compactMap { $0["text"] as? String }.joined()
-            return combined.isEmpty ? nil : combined
+            // Exclude internal reasoning/thought parts (Gemini 2.5+) so JSON output is never polluted
+            let outputParts = parts.filter { ($0["thought"] as? Bool) != true }
+            let combined = outputParts.compactMap { $0["text"] as? String }.joined()
+            if !combined.isEmpty { return combined }
+            let fallback = parts.compactMap { $0["text"] as? String }.joined()
+            return fallback.isEmpty ? nil : fallback
 
         case .openAI, .groq, .openRouter:
             guard let choices = json["choices"] as? [[String: Any]],
