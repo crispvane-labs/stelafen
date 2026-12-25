@@ -134,7 +134,7 @@ public enum ChessSearchEngine {
 
         for move in moves {
             var next = board
-            guard next.applyMove(move) else { continue }
+            guard next.applySearchMove(move) else { continue }
             let score = -negamax(
                 board: next,
                 depth: effectiveDepth - 1,
@@ -179,7 +179,7 @@ public enum ChessSearchEngine {
 
         for move in moves {
             var next = board
-            guard next.applyMove(move) else { continue }
+            guard next.applySearchMove(move) else { continue }
             let score = -negamax(board: next, depth: depth - 1, alpha: -beta, beta: -localAlpha, ply: ply + 1)
             if score > best { best = score }
             if score > localAlpha { localAlpha = score }

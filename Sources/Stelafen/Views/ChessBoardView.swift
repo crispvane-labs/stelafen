@@ -8,6 +8,8 @@ public struct ChessBoardView: View {
     @State private var selectedSquare: ChessSquare?
     @State private var legalMovesFromSelection: [ChessMove] = []
     @State private var pendingPromotionMoves: [ChessMove]?
+    @State private var cursorSquare: ChessSquare = ChessSquare(file: 4, rank: 1)!
+    @FocusState private var isBoardFocused: Bool
 
     public init(appState: AppState) {
         self.appState = appState
@@ -45,10 +47,13 @@ public struct ChessBoardView: View {
                                 isLegalTarget: isLegalTarget,
                                 isLastMoveSquare: isLastMoveSquare,
                                 isCheckedKing: isCheckedKing,
+                                isKeyboardFocused: isBoardFocused && cursorSquare == sq,
                                 showRankLabel: file == files.first,
                                 showFileLabel: rank == ranks.last
                             )
                             .onTapGesture {
+                                isBoardFocused = true
+                                cursorSquare = sq
                                 handleTap(on: sq)
                             }
                         }
@@ -63,6 +68,15 @@ public struct ChessBoardView: View {
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .focusable(true)
+        .focused($isBoardFocused)
+        .onKeyPress(.upArrow) { moveCursor(df: 0, dr: appState.isBoardFlipped ? -1 : 1); return .handled }
+        .onKeyPress(.downArrow) { moveCursor(df: 0, dr: appState.isBoardFlipped ? 1 : -1); return .handled }
+        .onKeyPress(.leftArrow) { moveCursor(df: appState.isBoardFlipped ? 1 : -1, dr: 0); return .handled }
+        .onKeyPress(.rightArrow) { moveCursor(df: appState.isBoardFlipped ? -1 : 1, dr: 0); return .handled }
+        .onKeyPress(.return) { handleTap(on: cursorSquare); return .handled }
+        .onKeyPress(.space) { handleTap(on: cursorSquare); return .handled }
+        .onKeyPress(.escape) { clearSelection(); return .handled }
         .sheet(isPresented: Binding(
             get: { pendingPromotionMoves != nil },
             set: { if !$0 { pendingPromotionMoves = nil } }
@@ -97,6 +111,7 @@ public struct ChessBoardView: View {
         isLegalTarget: Bool,
         isLastMoveSquare: Bool,
         isCheckedKing: Bool,
+        isKeyboardFocused: Bool,
         showRankLabel: Bool,
         showFileLabel: Bool
     ) -> some View {
@@ -120,6 +135,13 @@ public struct ChessBoardView: View {
                 Rectangle()
                     .strokeBorder(inverseColor, lineWidth: 3.5)
                     .padding(1.5)
+            }
+
+            // Keyboard focus cursor (distinct dotted inner ring)
+            if isKeyboardFocused {
+                Rectangle()
+                    .strokeBorder(inverseColor, style: StrokeStyle(lineWidth: 2.5, dash: [3, 2]))
+                    .padding(5)
             }
 
             // Checked king double-frame indicator
@@ -184,15 +206,37 @@ public struct ChessBoardView: View {
         .frame(width: size, height: size)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityLabel(for: square, piece: piece, isLegalTarget: isLegalTarget))
-        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(accessibilityLabel(for: square, piece: piece, isSelected: isSelected, isLegalTarget: isLegalTarget, isCheckedKing: isCheckedKing))
+        .accessibilityHint(isLegalTarget ? "Activate to move here" : "Activate to select piece")
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
+        .accessibilityAction {
+            handleTap(on: square)
+        }
     }
 
-    private func accessibilityLabel(for square: ChessSquare, piece: ChessPiece?, isLegalTarget: Bool) -> String {
+    private func accessibilityLabel(
+        for square: ChessSquare,
+        piece: ChessPiece?,
+        isSelected: Bool,
+        isLegalTarget: Bool,
+        isCheckedKing: Bool
+    ) -> String {
         let sqTone = square.isLightSquare ? "light square" : "dark square"
         let pieceDesc = piece.map { "\($0.side.displayName) \($0.type.displayName)" } ?? "empty"
-        let targetNote = isLegalTarget ? ", legal move target" : ""
-        return "\(square.algebraic), \(sqTone), \(pieceDesc)\(targetNote)"
+        var notes: [String] = []
+        if isSelected { notes.append("selected") }
+        if isCheckedKing { notes.append("in check") }
+        if isLegalTarget { notes.append("legal move target") }
+        let suffix = notes.isEmpty ? "" : ", " + notes.joined(separator: ", ")
+        return "\(square.algebraic), \(sqTone), \(pieceDesc)\(suffix)"
+    }
+
+    private func moveCursor(df: Int, dr: Int) {
+        let nf = max(0, min(7, cursorSquare.file + df))
+        let nr = max(0, min(7, cursorSquare.rank + dr))
+        if let next = ChessSquare(file: nf, rank: nr) {
+            cursorSquare = next
+        }
     }
 
     private func handleTap(on square: ChessSquare) {

@@ -63,14 +63,24 @@ public struct ChessBoard: Equatable, Sendable {
         guard ranks.count == 8 else { return false }
 
         var newSquares: [ChessPiece?] = Array(repeating: nil, count: 64)
+        var whiteKings = 0
+        var blackKings = 0
+
         for (fenRankIndex, rankString) in ranks.enumerated() {
             let rank = 7 - fenRankIndex
             var file = 0
             for ch in rankString {
-                if let emptyCount = ch.wholeNumberValue {
-                    file += emptyCount
+                if let ascii = ch.asciiValue, ascii >= 49 && ascii <= 56 { // ASCII '1'...'8' only
+                    file += Int(ascii - 48)
                 } else if let piece = ChessPiece.from(fenChar: ch) {
                     guard file < 8 else { return false }
+                    // Reject pawns on rank 1 or rank 8
+                    if piece.type == .pawn && (rank == 0 || rank == 7) {
+                        return false
+                    }
+                    if piece.type == .king {
+                        if piece.side == .white { whiteKings += 1 } else { blackKings += 1 }
+                    }
                     newSquares[rank * 8 + file] = piece
                     file += 1
                 } else {
@@ -80,37 +90,80 @@ public struct ChessBoard: Equatable, Sendable {
             guard file == 8 else { return false }
         }
 
+        // Require exactly one king per side
+        guard whiteKings == 1, blackKings == 1 else { return false }
+
         guard let side: ChessSide = (parts[1] == "w" ? .white : (parts[1] == "b" ? .black : nil)) else {
             return false
         }
 
         let castlingStr = parts[2]
+        guard castlingStr == "-" || castlingStr.allSatisfy({ "KQkq".contains($0) }) else {
+            return false
+        }
+
+        // Trim castling rights to what the actual king/rook placement supports
+        let wKingAtE1 = newSquares[4] == ChessPiece(side: .white, type: .king)
+        let bKingAtE8 = newSquares[7 * 8 + 4] == ChessPiece(side: .black, type: .king)
         let rights = CastlingRights(
-            whiteKingside: castlingStr.contains("K"),
-            whiteQueenside: castlingStr.contains("Q"),
-            blackKingside: castlingStr.contains("k"),
-            blackQueenside: castlingStr.contains("q")
+            whiteKingside: castlingStr.contains("K") && wKingAtE1 && newSquares[7] == ChessPiece(side: .white, type: .rook),
+            whiteQueenside: castlingStr.contains("Q") && wKingAtE1 && newSquares[0] == ChessPiece(side: .white, type: .rook),
+            blackKingside: castlingStr.contains("k") && bKingAtE8 && newSquares[7 * 8 + 7] == ChessPiece(side: .black, type: .rook),
+            blackQueenside: castlingStr.contains("q") && bKingAtE8 && newSquares[7 * 8 + 0] == ChessPiece(side: .black, type: .rook)
         )
 
-        let ep: ChessSquare? = parts[3] == "-" ? nil : ChessSquare(algebraic: parts[3])
-        let halfmove = parts.count > 4 ? (Int(parts[4]) ?? 0) : 0
-        let fullmove = parts.count > 5 ? (Int(parts[5]) ?? 1) : 1
+        var ep: ChessSquare? = nil
+        if parts[3] != "-" {
+            guard let parsedEP = ChessSquare(algebraic: parts[3]) else { return false }
+            let expectedRank = (side == .white) ? 5 : 2
+            let capturedPawnRank = (side == .white) ? 4 : 3
+            let capturedSq = ChessSquare(file: parsedEP.file, rank: capturedPawnRank)!
+            // Validate EP target is on the legal rank, empty, and has an opposing pawn directly behind it
+            if parsedEP.rank == expectedRank,
+               newSquares[parsedEP.id] == nil,
+               newSquares[capturedSq.id] == ChessPiece(side: side.opposite, type: .pawn) {
+                ep = parsedEP
+            }
+        }
 
-        self.squares = newSquares
-        self.sideToMove = side
-        self.castlingRights = rights
-        self.enPassantTarget = ep
-        self.halfmoveClock = halfmove
-        self.fullmoveNumber = fullmove
-        self.turnRecords = []
-        self.undoStack = []
-        self.matchStartedAt = startedAt
-        self.positionCounts = [:]
-        self.status = .inProgress
+        let halfmove: Int
+        if parts.count > 4 {
+            guard let hm = Int(parts[4]), hm >= 0 else { return false }
+            halfmove = hm
+        } else {
+            halfmove = 0
+        }
 
-        let key = repetitionKey()
-        self.positionCounts[key] = 1
-        updateGameStatus()
+        let fullmove: Int
+        if parts.count > 5 {
+            guard let fm = Int(parts[5]), fm >= 1 else { return false }
+            fullmove = fm
+        } else {
+            fullmove = 1
+        }
+
+        // Verify candidate board does not leave the side NOT to move in check (impossible position)
+        var candidate = self
+        candidate.squares = newSquares
+        candidate.sideToMove = side
+        candidate.castlingRights = rights
+        candidate.enPassantTarget = ep
+        candidate.halfmoveClock = halfmove
+        candidate.fullmoveNumber = fullmove
+        candidate.turnRecords = []
+        candidate.undoStack = []
+        candidate.matchStartedAt = startedAt
+        candidate.positionCounts = [:]
+        candidate.status = .inProgress
+
+        if candidate.isInCheck(side: side.opposite) {
+            return false
+        }
+
+        let key = candidate.repetitionKey()
+        candidate.positionCounts[key] = 1
+        candidate.updateGameStatus()
+        self = candidate
         return true
     }
 
@@ -142,9 +195,32 @@ public struct ChessBoard: Equatable, Sendable {
         return "\(boardPart) \(sideToMove.fenChar) \(castlingRights.fenString) \(epPart) \(halfmoveClock) \(fullmoveNumber)"
     }
 
+    /// FIDE Art. 9.2 repetition key: includes en passant square ONLY if a legal en passant capture exists.
     private func repetitionKey() -> String {
         let fenParts = toFEN().split(separator: " ")
-        return fenParts.prefix(4).joined(separator: " ")
+        let boardSideCastling = fenParts.prefix(3).joined(separator: " ")
+        let epPart = hasLegalEnPassantCapture() ? (enPassantTarget?.algebraic ?? "-") : "-"
+        return "\(boardSideCastling) \(epPart)"
+    }
+
+    private func hasLegalEnPassantCapture() -> Bool {
+        guard let ep = enPassantTarget else { return false }
+        let pawnRank = (sideToMove == .white) ? ep.rank - 1 : ep.rank + 1
+        for df in [-1, 1] {
+            guard let from = ChessSquare(file: ep.file + df, rank: pawnRank),
+                  let piece = piece(at: from),
+                  piece.side == sideToMove,
+                  piece.type == .pawn else {
+                continue
+            }
+            let move = ChessMove(from: from, to: ep, isEnPassant: true)
+            var copy = self
+            copy.applyUnchecked(move)
+            if !copy.isInCheck(side: sideToMove) {
+                return true
+            }
+        }
+        return false
     }
 
     public func kingSquare(for side: ChessSide) -> ChessSquare? {
@@ -291,7 +367,11 @@ public struct ChessBoard: Equatable, Sendable {
                             moves.append(ChessMove(from: from, to: capSq))
                         }
                     } else if let ep = enPassantTarget, ep == capSq {
-                        moves.append(ChessMove(from: from, to: capSq, isEnPassant: true))
+                        let capturedRank = side == .white ? capSq.rank - 1 : capSq.rank + 1
+                        if let capPawnSq = ChessSquare(file: capSq.file, rank: capturedRank),
+                           self.piece(at: capPawnSq) == ChessPiece(side: side.opposite, type: .pawn) {
+                            moves.append(ChessMove(from: from, to: capSq, isEnPassant: true))
+                        }
                     }
                 }
             }
@@ -462,6 +542,17 @@ public struct ChessBoard: Equatable, Sendable {
         if square.file == 7 && square.rank == 0 { castlingRights.whiteKingside = false }
         if square.file == 0 && square.rank == 7 { castlingRights.blackQueenside = false }
         if square.file == 7 && square.rank == 7 { castlingRights.blackKingside = false }
+    }
+
+    /// Lean move application for alpha-beta search nodes (skips SAN formatting, DateFormatters, and undo stack).
+    @discardableResult
+    public mutating func applySearchMove(_ move: ChessMove) -> Bool {
+        guard !status.isGameOver else { return false }
+        applyUnchecked(move)
+        let key = repetitionKey()
+        positionCounts[key, default: 0] += 1
+        updateGameStatus()
+        return true
     }
 
     @discardableResult
@@ -647,10 +738,13 @@ public struct ChessBoard: Equatable, Sendable {
 
         let totalMinors = whiteMinors.count + blackMinors.count
         if totalMinors <= 1 { return true } // K vs K, K+B vs K, K+N vs K
-        if whiteMinors.count == 1 && blackMinors.count == 1,
-           whiteMinors[0].0 == .bishop && blackMinors[0].0 == .bishop,
-           whiteMinors[0].1 == blackMinors[0].1 {
-            return true // K+B vs K+B on same-colored squares
+        // Any number of bishops (for either/both sides) all on the same square color is a dead position
+        let allMinors = whiteMinors + blackMinors
+        if allMinors.allSatisfy({ $0.0 == .bishop }) {
+            let firstColor = allMinors[0].1
+            if allMinors.allSatisfy({ $0.1 == firstColor }) {
+                return true
+            }
         }
         return false
     }

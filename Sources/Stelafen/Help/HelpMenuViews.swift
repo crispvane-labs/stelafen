@@ -63,6 +63,12 @@ public struct SearchHelpView: View {
         .padding(20)
         .background(palette.windowBackground)
         .frame(minWidth: 680, minHeight: 460)
+        .onChange(of: query) { _, newValue in
+            let updated = HelpSearchEngine.search(newValue)
+            if let first = updated.first, !updated.contains(selectedTopic) {
+                selectedTopic = first
+            }
+        }
     }
 }
 
@@ -116,7 +122,8 @@ public struct AboutStelafenView: View {
                 .font(.system(size: 22, weight: .bold))
                 .foregroundStyle(palette.primaryText)
 
-            Text("Version 0.1.0 (Slice 1 Foundation)")
+            let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
+            Text("Version \(version)")
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(palette.primaryText)
 

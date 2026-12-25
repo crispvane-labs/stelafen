@@ -73,8 +73,14 @@ public final class AIStrategistService: Sendable {
             )
 
             if let result = try? await aiClient.complete(prompt: prompt, keys: keys, consentGranted: consentGranted) {
-                let rawReply = result.text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-                if let matched = activePool.first(where: { rawReply.contains($0.move.uciString.lowercased()) }) {
+                let tokens = result.text
+                    .lowercased()
+                    .components(separatedBy: CharacterSet.alphanumerics.inverted)
+                    .filter { !$0.isEmpty }
+                if let firstMatchedToken = tokens.first(where: { tok in
+                    activePool.contains(where: { $0.move.uciString.lowercased() == tok })
+                }),
+                   let matched = activePool.first(where: { $0.move.uciString.lowercased() == firstMatchedToken }) {
                     return OpponentMoveDecision(
                         move: matched.move,
                         sourceDescription: "AI Strategist (\(result.usedKeyLabel))",

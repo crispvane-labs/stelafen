@@ -128,10 +128,10 @@ public struct SettingsView: View {
                 sectionCard(title: "Third-Party AI Data Consent", palette: palette) {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Allow sending chess positions (FEN), move history, and Country/Year prompts to your configured AI API provider.")
+                            Text("Off by default. When enabled, Stelafen sends only chess positions (FEN), move notation/durations/quality, and Country/Year prompts to whichever provider you configure below (Google Gemini, OpenAI, Anthropic, Groq, or OpenRouter).")
                                 .font(.system(size: 13))
                                 .foregroundStyle(palette.primaryText)
-                            Text("Stelafen remains playable offline even when disabled.")
+                            Text("Calendar dates, wall-clock timestamps, and city/timezone codes stay local. Stelafen remains playable offline when disabled.")
                                 .font(.system(size: 12))
                                 .foregroundStyle(palette.primaryText)
                         }
@@ -242,6 +242,8 @@ public struct SettingsView: View {
                 conflictMessage = nil
             case .conflict(let existing):
                 conflictMessage = "\(binding.displayString) is already assigned to \(existing.title). Clear it first or choose another shortcut."
+            case .invalid(let reason):
+                conflictMessage = reason
             }
             stopRecording()
             return nil

@@ -57,8 +57,9 @@ public enum HelpTopicID: String, CaseIterable, Codable, Sendable, Identifiable {
             # Privacy & Security
 
             - **Zero-PII Local-First Architecture:** Stelafen requires no user account, collects zero analytics or telemetry, and stores your skill history and match reports locally on your Mac.
-            - **macOS Keychain Protection:** API keys are stored exclusively in the local macOS Keychain (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`).
-            - **App Sandbox & Security-Scoped Bookmarks:** File access is strictly limited to folders you explicitly authorize via the macOS folder picker.
+            - **macOS Keychain Protection:** API keys are stored primarily in your local macOS Keychain (`kSecAttrAccessibleWhenUnlockedThisDeviceOnly`). On ad-hoc signed local test builds where Keychain entitlements are unavailable, Stelafen falls back to an owner-only (`0600`) AES-GCM encrypted file inside its App Sandbox container.
+            - **App Sandbox & Security-Scoped Bookmarks:** File access is strictly limited to the app's sandboxed Documents container and folders you explicitly authorize via the macOS folder picker.
+            - **Minimized AI Requests:** When AI sharing is enabled, only chess positions (FEN), move notation/durations/quality, and Country/Year prompts are sent — calendar dates, wall-clock timestamps, and city/timezone codes stay local.
             - **Public Privacy Policy:** https://crispvanelabs.com
             """
         case .reportAConcern:

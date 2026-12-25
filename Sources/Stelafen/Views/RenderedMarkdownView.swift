@@ -79,7 +79,11 @@ public struct RenderedMarkdownView: View {
         let options = AttributedString.MarkdownParsingOptions(
             interpretedSyntax: .inlineOnlyPreservingWhitespace
         )
-        if let attributed = try? AttributedString(markdown: raw, options: options) {
+        if var attributed = try? AttributedString(markdown: raw, options: options) {
+            // Strip clickable link targets from untrusted AI/synced Markdown while keeping readable label text
+            for run in attributed.runs where run.link != nil {
+                attributed[run.range].link = nil
+            }
             return Text(attributed)
         }
         return Text(raw)

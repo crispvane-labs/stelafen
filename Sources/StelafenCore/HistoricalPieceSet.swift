@@ -32,13 +32,40 @@ public struct HistoricalPieceSet: Codable, Equatable, Identifiable, Sendable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.id = try c.decode(String.self, forKey: .id)
-        self.countryOfOrigin = try c.decode(String.self, forKey: .countryOfOrigin)
-        self.year = try c.decode(String.self, forKey: .year)
-        self.historicalNote = try c.decode(String.self, forKey: .historicalNote)
-        self.generatedByLabel = try c.decode(String.self, forKey: .generatedByLabel)
+        let rawCountry = try c.decode(String.self, forKey: .countryOfOrigin)
+        let rawYear = try c.decode(String.self, forKey: .year)
+        let rawNote = try c.decode(String.self, forKey: .historicalNote)
+        let rawGenBy = try c.decode(String.self, forKey: .generatedByLabel)
+        let rawPieces = try c.decode([ChessPieceType: VectorPieceGlyph].self, forKey: .pieces)
+
+        self.countryOfOrigin = Self.sanitizeMetadataString(rawCountry, maxLength: 80)
+        self.year = Self.sanitizeMetadataString(rawYear, maxLength: 24)
+        self.id = Self.cacheKey(country: self.countryOfOrigin, year: self.year)
+        self.historicalNote = Self.sanitizeMetadataString(rawNote, maxLength: 400)
+        self.generatedByLabel = Self.sanitizeMetadataString(rawGenBy, maxLength: 80)
         self.generatedAt = try c.decodeIfPresent(Date.self, forKey: .generatedAt) ?? Date()
-        self.pieces = try c.decode([ChessPieceType: VectorPieceGlyph].self, forKey: .pieces)
+
+        // Re-validate every decoded glyph so tampered synced/cached files can never inject SVG markup
+        var sanitizedPieces: [ChessPieceType: VectorPieceGlyph] = [:]
+        for type in ChessPieceType.allCases {
+            if let glyph = rawPieces[type], SVGPathValidator.isValid(glyph.silhouettePath) {
+                let safeDetails = Array(glyph.detailPaths.filter { SVGPathValidator.isValidDetail($0) }.prefix(12))
+                sanitizedPieces[type] = VectorPieceGlyph(silhouettePath: glyph.silhouettePath, detailPaths: safeDetails)
+            } else {
+                sanitizedPieces[type] = ClassicStauntonVectors.glyph(for: type)
+            }
+        }
+        self.pieces = sanitizedPieces
+    }
+
+    private static func sanitizeMetadataString(_ raw: String, maxLength: Int) -> String {
+        let singleLine = raw
+            .replacingOccurrences(of: "[\r\n\t]+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if singleLine.count > maxLength {
+            return String(singleLine.prefix(maxLength))
+        }
+        return singleLine
     }
 
     public var displayTitle: String {
@@ -79,15 +106,22 @@ public struct HistoricalPieceSet: Codable, Equatable, Identifiable, Sendable {
         return cleaned.isEmpty ? "PieceSet" : cleaned
     }
 
-    /// Exports a standalone crisp monochrome SVG image file for a piece type.
+    /// Exports a standalone crisp monochrome SVG image file for a piece type, re-validating paths at export time.
     public func svgDocument(for type: ChessPieceType) -> String {
-        let g = glyph(for: type)
-        let detailTags = g.detailPaths
+        let candidate = glyph(for: type)
+        let safeGlyph: VectorPieceGlyph = SVGPathValidator.isValid(candidate.silhouettePath)
+            ? VectorPieceGlyph(
+                silhouettePath: candidate.silhouettePath,
+                detailPaths: Array(candidate.detailPaths.filter { SVGPathValidator.isValidDetail($0) }.prefix(12))
+            )
+            : ClassicStauntonVectors.glyph(for: type)
+
+        let detailTags = safeGlyph.detailPaths
             .map { #"  <path d="\#($0)" fill="none" stroke="\#("#000000")" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>"# }
             .joined(separator: "\n")
         return """
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="256" height="256">
-          <path d="\(g.silhouettePath)" fill="#FFFFFF" stroke="#000000" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="\(safeGlyph.silhouettePath)" fill="#FFFFFF" stroke="#000000" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
         \(detailTags)
         </svg>
         """
@@ -108,31 +142,49 @@ public struct HistoricalPieceSet: Codable, Equatable, Identifiable, Sendable {
     }()
 
     public static func cacheKey(country: String, year: String) -> String {
-        let normCountry = country
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-            .replacingOccurrences(of: "[^a-z0-9]+", with: "_", options: .regularExpression)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "_"))
-        let normYear = year
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-            .replacingOccurrences(of: "[^a-z0-9]+", with: "_", options: .regularExpression)
-            .trimmingCharacters(in: CharacterSet(charactersIn: "_"))
+        let normCountry = unicodeCacheSlug(country)
+        let normYear = unicodeCacheSlug(year)
         if normCountry.isEmpty && normYear.isEmpty {
             return "classic_staunton"
         }
         return "\(normCountry)__\(normYear)"
+    }
+
+    private static func unicodeCacheSlug(_ raw: String) -> String {
+        let lowered = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !lowered.isEmpty else { return "" }
+        let scalars = lowered.unicodeScalars.map { scalar -> Character in
+            if CharacterSet.alphanumerics.contains(scalar) {
+                return Character(scalar)
+            }
+            return "_"
+        }
+        let collapsed = String(scalars)
+            .replacingOccurrences(of: "_+", with: "_", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "_"))
+        return String(collapsed.prefix(64))
     }
 }
 
 public enum SVGPathValidator {
     private static let allowedCommands = Set("MLHVCQSTAZmlhvcqstaz")
 
-    /// Validates that an SVG path string contains only safe drawing commands and valid finite
-    /// numeric coordinates, with at least a move + drawing command.
+    /// Validates a silhouette path (requires Move + Draw + at least 6 numeric coordinates).
     public static func isValid(_ rawPath: String) -> Bool {
+        validate(rawPath, minimumNumbers: 6)
+    }
+
+    /// Validates an interior carved detail stroke (allows a single 2-point line segment, minimum 4 numeric coordinates).
+    public static func isValidDetail(_ rawPath: String) -> Bool {
+        validate(rawPath, minimumNumbers: 4)
+    }
+
+    private static func validate(_ rawPath: String, minimumNumbers: Int) -> Bool {
         let trimmed = rawPath.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.count >= 8, trimmed.count <= 8000 else { return false }
+        guard trimmed.count >= 6, trimmed.count <= 8000 else { return false }
+        // Must start with M/m and contain ASCII characters only
+        guard let first = trimmed.first, (first == "M" || first == "m") else { return false }
+        guard trimmed.unicodeScalars.allSatisfy(\.isASCII) else { return false }
 
         var hasMove = false
         var hasDraw = false
@@ -150,7 +202,8 @@ public enum SVGPathValidator {
         }
 
         for ch in trimmed {
-            if ch.isLetter && ch != "e" && ch != "E" {
+            if ch.isLetter {
+                // Reject exponent notation & any disallowed letters cleanly
                 guard allowedCommands.contains(ch) else { return false }
                 guard validateBuffer() else { return false }
                 if ch == "M" || ch == "m" { hasMove = true }
@@ -160,11 +213,11 @@ public enum SVGPathValidator {
             } else if ch == "," || ch.isWhitespace {
                 guard validateBuffer() else { return false }
             } else if ch == "-" || ch == "+" {
-                if !buffer.isEmpty && !buffer.hasSuffix("e") && !buffer.hasSuffix("E") {
+                if !buffer.isEmpty {
                     guard validateBuffer() else { return false }
                 }
                 buffer.append(ch)
-            } else if ch.isNumber || ch == "." || ch == "e" || ch == "E" {
+            } else if ch.isNumber || ch == "." {
                 buffer.append(ch)
             } else {
                 return false
@@ -172,11 +225,12 @@ public enum SVGPathValidator {
         }
         guard validateBuffer() else { return false }
 
-        return hasMove && hasDraw && numberCount >= 6
+        return hasMove && hasDraw && numberCount >= minimumNumbers
     }
 }
 
 public final class PieceSetCacheStore: Sendable {
+    public static let maxCacheFileBytes = 1 * 1024 * 1024 // 1 MB
     private let cacheDirectory: URL
 
     public init(directory: URL? = nil) {
@@ -194,8 +248,7 @@ public final class PieceSetCacheStore: Sendable {
     public func load(country: String, year: String) -> HistoricalPieceSet? {
         let key = HistoricalPieceSet.cacheKey(country: country, year: year)
         let fileURL = cacheDirectory.appendingPathComponent("\(key).json")
-        guard let data = try? Data(contentsOf: fileURL) else { return nil }
-        return try? JSONDecoder().decode(HistoricalPieceSet.self, from: data)
+        return readValidatedSet(at: fileURL)
     }
 
     public func save(_ set: HistoricalPieceSet) {
@@ -212,15 +265,25 @@ public final class PieceSetCacheStore: Sendable {
     public func loadAllCachedSets() -> [HistoricalPieceSet] {
         guard let urls = try? FileManager.default.contentsOfDirectory(
             at: cacheDirectory,
-            includingPropertiesForKeys: nil
+            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey]
         ) else {
             return []
         }
         return urls
             .filter { $0.pathExtension == "json" }
-            .compactMap { try? Data(contentsOf: $0) }
-            .compactMap { try? JSONDecoder().decode(HistoricalPieceSet.self, from: $0) }
+            .compactMap { readValidatedSet(at: $0) }
             .sorted { $0.displayTitle.localizedCaseInsensitiveCompare($1.displayTitle) == .orderedAscending }
+    }
+
+    private func readValidatedSet(at url: URL) -> HistoricalPieceSet? {
+        guard let attrs = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+              attrs.isRegularFile == true,
+              let size = attrs.fileSize,
+              size <= Self.maxCacheFileBytes,
+              let data = try? Data(contentsOf: url) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(HistoricalPieceSet.self, from: data)
     }
 }
 

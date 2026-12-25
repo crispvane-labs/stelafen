@@ -41,9 +41,12 @@ public enum TurnClockFormatter {
     }
 
     public static func formattedDuration(_ seconds: TimeInterval) -> String {
-        let clamped = max(0, seconds)
-        let mins = Int(clamped) / 60
-        let secs = clamped - Double(mins * 60)
-        return String(format: "%02d:%04.1f", mins, secs)
+        guard seconds.isFinite else { return "00:00.0" }
+        let totalTenths = Int((max(0, seconds) * 10.0).rounded())
+        let mins = totalTenths / 600
+        let remTenths = totalTenths % 600
+        let wholeSecs = remTenths / 10
+        let tenths = remTenths % 10
+        return String(format: "%02d:%02d.%d", mins, wholeSecs, tenths)
     }
 }

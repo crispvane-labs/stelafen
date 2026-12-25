@@ -21,7 +21,7 @@ public struct APIKeyListView: View {
         let entries = appState.apiKeyManager.entries
 
         VStack(alignment: .leading, spacing: 12) {
-            Text("Add one or more AI API keys in top-down fallback priority order. Type a plain-text label on the left and paste your API key on the right. Keys are stored exclusively in your local macOS Keychain.")
+            Text("Add one or more AI API keys in top-down fallback priority order. Type a plain-text label on the left and paste your API key on the right. Keys are stored in your local macOS Keychain (with an owner-only AES-GCM sandbox fallback on ad-hoc test builds).")
                 .font(.system(size: 13))
                 .foregroundStyle(palette.primaryText)
 
@@ -170,6 +170,7 @@ public struct APIKeyListView: View {
                 }
             }
             .labelsHidden()
+            .accessibilityLabel("AI provider for priority \(index + 1), \(entry.effectiveDisplayLabel)")
             .frame(width: 118)
 
             // Row controls: Reveal, Up, Down, Remove
@@ -187,12 +188,14 @@ public struct APIKeyListView: View {
                     appState.apiKeyRevision += 1
                 }
                 .disabled(index == 0)
+                .accessibilityLabel("Move \(entry.effectiveDisplayLabel) up in fallback priority")
 
                 MonochromeActionButton("↓") {
                     appState.apiKeyManager.moveDown(id: entry.id)
                     appState.apiKeyRevision += 1
                 }
                 .disabled(index == total - 1)
+                .accessibilityLabel("Move \(entry.effectiveDisplayLabel) down in fallback priority")
 
                 MonochromeActionButton("×") {
                     appState.apiKeyManager.removeEntry(id: entry.id)
@@ -202,6 +205,7 @@ public struct APIKeyListView: View {
                     syncDraftsFromStore()
                     appState.apiKeyRevision += 1
                 }
+                .accessibilityLabel("Remove \(entry.effectiveDisplayLabel)")
             }
         }
     }

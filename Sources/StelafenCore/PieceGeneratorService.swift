@@ -135,9 +135,12 @@ public final class PieceGeneratorService: Sendable {
 
             // Case 1: nested dictionary under "pieces" / "pieceSet" / "chessPieces"
             if let piecesDict = findDict(in: root, keys: ["pieces", "pieceSet", "piece_set", "chessPieces", "chess_pieces"]) {
-                for (k, v) in piecesDict {
-                    if let type = matchPieceType(k), let entry = coercePieceEntry(v) {
-                        normalizedPieceEntries[type] = entry
+                for k in piecesDict.keys.sorted() {
+                    if let v = piecesDict[k], let type = matchPieceType(k), let entry = coercePieceEntry(v) {
+                        // Prefer exact lowercase key if case-colliding keys exist
+                        if normalizedPieceEntries[type] == nil || k == type.rawValue {
+                            normalizedPieceEntries[type] = entry
+                        }
                     }
                 }
             }
@@ -181,7 +184,7 @@ public final class PieceGeneratorService: Sendable {
                let sil = findString(in: entry, keys: ["silhouettePath", "silhouette_path", "silhouette", "path", "d"]),
                SVGPathValidator.isValid(sil) {
                 let rawDetails = findStringArray(in: entry, keys: ["detailPaths", "detail_paths", "details", "innerPaths", "inner_paths"])
-                let safeDetails = rawDetails.filter { SVGPathValidator.isValid($0) }
+                let safeDetails = Array(rawDetails.filter { SVGPathValidator.isValidDetail($0) }.prefix(12))
                 validatedPieces[type] = VectorPieceGlyph(silhouettePath: sil, detailPaths: safeDetails)
             } else {
                 validatedPieces[type] = ClassicStauntonVectors.glyph(for: type)
@@ -219,8 +222,26 @@ public final class PieceGeneratorService: Sendable {
         return nil
     }
 
+    /// Collision-safe, deterministic case-insensitive dictionary lookup (never traps on duplicate case-colliding keys).
+    private static func caseInsensitiveMap(_ dict: [String: Any]) -> [String: Any] {
+        var map: [String: Any] = [:]
+        for key in dict.keys.sorted() {
+            let lower = key.lowercased()
+            if map[lower] == nil, let val = dict[key] {
+                map[lower] = val
+            }
+        }
+        return map
+    }
+
     private static func findString(in dict: [String: Any], keys: [String]) -> String? {
-        let lowerMap = Dictionary(uniqueKeysWithValues: dict.map { ($0.key.lowercased(), $0.value) })
+        for key in keys {
+            if let val = dict[key] as? String {
+                let trimmed = val.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty { return trimmed }
+            }
+        }
+        let lowerMap = caseInsensitiveMap(dict)
         for key in keys {
             if let val = lowerMap[key.lowercased()] as? String {
                 let trimmed = val.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -231,7 +252,10 @@ public final class PieceGeneratorService: Sendable {
     }
 
     private static func findDict(in dict: [String: Any], keys: [String]) -> [String: Any]? {
-        let lowerMap = Dictionary(uniqueKeysWithValues: dict.map { ($0.key.lowercased(), $0.value) })
+        for key in keys {
+            if let val = dict[key] as? [String: Any] { return val }
+        }
+        let lowerMap = caseInsensitiveMap(dict)
         for key in keys {
             if let val = lowerMap[key.lowercased()] as? [String: Any] {
                 return val
@@ -241,7 +265,10 @@ public final class PieceGeneratorService: Sendable {
     }
 
     private static func findArray(in dict: [String: Any], keys: [String]) -> [Any]? {
-        let lowerMap = Dictionary(uniqueKeysWithValues: dict.map { ($0.key.lowercased(), $0.value) })
+        for key in keys {
+            if let val = dict[key] as? [Any] { return val }
+        }
+        let lowerMap = caseInsensitiveMap(dict)
         for key in keys {
             if let val = lowerMap[key.lowercased()] as? [Any] {
                 return val
@@ -251,7 +278,11 @@ public final class PieceGeneratorService: Sendable {
     }
 
     private static func findStringArray(in dict: [String: Any], keys: [String]) -> [String] {
-        let lowerMap = Dictionary(uniqueKeysWithValues: dict.map { ($0.key.lowercased(), $0.value) })
+        for key in keys {
+            if let arr = dict[key] as? [String] { return arr }
+            if let single = dict[key] as? String, !single.isEmpty { return [single] }
+        }
+        let lowerMap = caseInsensitiveMap(dict)
         for key in keys {
             if let arr = lowerMap[key.lowercased()] as? [String] {
                 return arr

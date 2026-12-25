@@ -208,11 +208,12 @@ struct StelafenMenuCommands: Commands {
             }
         }
 
-        // Route standard Settings... to our dedicated Settings window (no default shortcut assigned)
+        // Route standard Settings... to our dedicated Settings window (all shortcuts unassigned by default)
         CommandGroup(replacing: .appSettings) {
             Button("Settings...") {
                 openWindow(id: "settings")
             }
+            .optionalKeyboardShortcut(appState.keyboardShortcut(for: .openSettings))
         }
 
         // Reopen main window from File -> New Window
@@ -228,21 +229,32 @@ struct StelafenMenuCommands: Commands {
                 appState.startNewMatch()
                 openWindow(id: "main")
             }
+            .optionalKeyboardShortcut(appState.keyboardShortcut(for: .newMatch))
 
             Button(MonochromeButtonLabel.formatted("Flip Chessboard", isActive: appState.isBoardFlipped)) {
                 appState.flipBoard()
             }
+            .optionalKeyboardShortcut(appState.keyboardShortcut(for: .flipBoard))
 
             Button("Undo Last Move") {
                 appState.undoLastMove()
             }
             .disabled(appState.board.turnRecords.isEmpty)
+            .optionalKeyboardShortcut(appState.keyboardShortcut(for: .undoMove))
+
+            Button("Generate Historical Pieces") {
+                openWindow(id: "main")
+                Task { await appState.generateHistoricalPieces() }
+            }
+            .disabled(appState.isGeneratingPieces)
+            .optionalKeyboardShortcut(appState.keyboardShortcut(for: .generatePieces))
 
             Divider()
 
             Button("Open Match Reports...") {
                 openWindow(id: "match-report")
             }
+            .optionalKeyboardShortcut(appState.keyboardShortcut(for: .openMatchReport))
 
             Button("Generated Chess Pieces...") {
                 appState.refreshSavedPieceSets()
@@ -253,6 +265,7 @@ struct StelafenMenuCommands: Commands {
                 appState.resignCurrentSide()
             }
             .disabled(appState.board.status.isGameOver)
+            .optionalKeyboardShortcut(appState.keyboardShortcut(for: .resignMatch))
         }
 
         // Single-instance Settings menu on the same menu bar row as Help
@@ -286,6 +299,7 @@ struct StelafenMenuCommands: Commands {
             Button("Search Help") {
                 openWindow(id: "help-search")
             }
+            .optionalKeyboardShortcut(appState.keyboardShortcut(for: .searchHelp))
 
             Divider()
 
@@ -294,6 +308,17 @@ struct StelafenMenuCommands: Commands {
                     openWindow(id: topic.windowIdentifier)
                 }
             }
+        }
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func optionalKeyboardShortcut(_ shortcut: KeyboardShortcut?) -> some View {
+        if let shortcut {
+            self.keyboardShortcut(shortcut)
+        } else {
+            self
         }
     }
 }

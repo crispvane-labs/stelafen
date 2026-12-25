@@ -61,11 +61,14 @@ public struct ShortcutBinding: Codable, Equatable, Hashable, Sendable {
 public enum ShortcutAssignmentResult: Equatable, Sendable {
     case assigned
     case conflict(existingAction: AppShortcutAction)
+    case invalid(reason: String)
 }
 
 public final class ShortcutMappingStore: @unchecked Sendable {
     public static let storageKey = "stelafen.shortcutMappings"
+    private static let reservedCommandKeys: Set<String> = ["Q", "W", "H", "M", "C", "V", "X", "A", "Z"]
 
+    private let lock = NSLock()
     private let defaults: UserDefaults
     private var bindings: [AppShortcutAction: ShortcutBinding]
 
@@ -81,34 +84,58 @@ public final class ShortcutMappingStore: @unchecked Sendable {
     }
 
     public func binding(for action: AppShortcutAction) -> ShortcutBinding? {
-        bindings[action]
+        lock.lock()
+        defer { lock.unlock() }
+        return bindings[action]
     }
 
     public var allBindings: [AppShortcutAction: ShortcutBinding] {
-        bindings
+        lock.lock()
+        defer { lock.unlock() }
+        return bindings
     }
 
     @discardableResult
     public func assign(_ binding: ShortcutBinding, to action: AppShortcutAction) -> ShortcutAssignmentResult {
+        guard binding.command || binding.control || binding.option else {
+            return .invalid(reason: "Shortcuts must include ⌘, ⌃, or ⌥ so typing in textboxes is never interrupted.")
+        }
+        guard binding.key.count == 1,
+              let scalar = binding.key.unicodeScalars.first,
+              scalar.isASCII,
+              !CharacterSet.controlCharacters.contains(scalar) else {
+            return .invalid(reason: "Please press a single printable key with a modifier.")
+        }
+        if binding.command && !binding.shift && !binding.option && !binding.control
+            && Self.reservedCommandKeys.contains(binding.key) {
+            return .invalid(reason: "\(binding.displayString) is reserved by macOS. Choose another combination.")
+        }
+
+        lock.lock()
+        defer { lock.unlock() }
         if let conflicting = bindings.first(where: { $0.key != action && $0.value == binding }) {
             return .conflict(existingAction: conflicting.key)
         }
         bindings[action] = binding
-        persist()
+        persistLocked()
         return .assigned
     }
 
     public func clear(action: AppShortcutAction) {
+        lock.lock()
+        defer { lock.unlock() }
         bindings.removeValue(forKey: action)
-        persist()
+        persistLocked()
     }
 
     public func clearAll() {
+        lock.lock()
+        defer { lock.unlock() }
         bindings.removeAll()
-        persist()
+        persistLocked()
     }
 
-    private func persist() {
+    private func persistLocked() {
         if let data = try? JSONEncoder().encode(bindings) {
             defaults.set(data, forKey: Self.storageKey)
         }

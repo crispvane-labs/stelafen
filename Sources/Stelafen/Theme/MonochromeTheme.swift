@@ -18,6 +18,7 @@ public struct MonochromeColors: Sendable {
 
 public struct MonochromeActionButton: View {
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var isEnabled
 
     private let title: String
     private let isSelected: Bool
@@ -50,28 +51,35 @@ public struct MonochromeActionButton: View {
         Button(action: action) {
             Text(labelText)
                 .font(.system(size: 13, weight: .semibold))
+                .strikethrough(!isEnabled)
                 .lineLimit(1)
                 .minimumScaleFactor(0.82)
-                .foregroundStyle(fgColor)
+                .foregroundStyle(isEnabled ? fgColor : (isDark ? .white : .black))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
                 .frame(maxWidth: fullWidth ? .infinity : nil)
                 .background(
                     RoundedRectangle(cornerRadius: spec.cornerRadius, style: .continuous)
-                        .fill(bgColor)
+                        .fill(isEnabled ? bgColor : (isDark ? .black : .white))
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: spec.cornerRadius, style: .continuous)
-                        .strokeBorder(outlineColor ?? .clear, lineWidth: outlineColor == nil ? 0 : 1.5)
+                        .strokeBorder(
+                            isEnabled ? (outlineColor ?? .clear) : (isDark ? Color.white : Color.black),
+                            style: isEnabled
+                                ? StrokeStyle(lineWidth: outlineColor == nil ? 0 : 1.5)
+                                : StrokeStyle(lineWidth: 1.2, dash: [4, 3])
+                        )
                 )
         }
         .buttonStyle(.plain)
         .simultaneousGesture(
             DragGesture(minimumDistance: 0)
-                .onChanged { _ in isPressed = true }
+                .onChanged { _ in if isEnabled { isPressed = true } }
                 .onEnded { _ in isPressed = false }
         )
-        .accessibilityLabel(labelText)
+        .accessibilityLabel(title)
+        .accessibilityValue(isSelected ? "Selected" : "")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : [.isButton])
     }
 }
@@ -257,7 +265,6 @@ public final class AppState {
         aiMoveTask?.cancel()
         aiMoveTask = nil
         isAIThinking = false
-        hasRecordedCurrentMatchSkill = false
 
         if isAIOpponentEnabled {
             if board.undoLastMove(), !moveEvaluations.isEmpty {
@@ -267,6 +274,10 @@ public final class AppState {
                 if board.undoLastMove(), !moveEvaluations.isEmpty {
                     moveEvaluations.removeLast()
                 }
+            }
+            // If playing Black and undoing back to move 1 leaves White (AI) to move, re-trigger AI
+            if !board.status.isGameOver && board.sideToMove != userSide {
+                triggerAIOpponentMove()
             }
         } else {
             if board.undoLastMove(), !moveEvaluations.isEmpty {
@@ -287,10 +298,26 @@ public final class AppState {
         isBoardFlipped.toggle()
     }
 
+    public func keyboardShortcut(for action: AppShortcutAction) -> KeyboardShortcut? {
+        _ = shortcutRevision
+        guard let binding = shortcutStore.binding(for: action),
+              let firstChar = binding.key.lowercased().first else {
+            return nil
+        }
+        var modifiers: EventModifiers = []
+        if binding.command { modifiers.insert(.command) }
+        if binding.shift { modifiers.insert(.shift) }
+        if binding.option { modifiers.insert(.option) }
+        if binding.control { modifiers.insert(.control) }
+        return KeyboardShortcut(KeyEquivalent(firstChar), modifiers: modifiers)
+    }
+
     private func triggerAIOpponentMove() {
         aiMoveTask?.cancel()
         isAIThinking = true
         let snapshotBoard = board
+        let expectedFEN = snapshotBoard.toFEN()
+        let expectedPlies = snapshotBoard.turnRecords.count
         let profile = skillManager.profile
         let keys = apiKeyManager.resolvedFallbackChain()
         let consent = aiDataConsentGranted
@@ -305,6 +332,12 @@ public final class AppState {
             )
             guard !Task.isCancelled else { return }
             self.isAIThinking = false
+            // Apply only if the board is still at the exact position this move was computed for
+            guard self.board.toFEN() == expectedFEN,
+                  self.board.turnRecords.count == expectedPlies,
+                  !self.board.status.isGameOver else {
+                return
+            }
             if let decision {
                 self.lastOpponentMoveSource = decision.sourceDescription
                 self.playMove(decision.move)

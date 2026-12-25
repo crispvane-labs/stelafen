@@ -96,15 +96,29 @@ public final class ReportFolderManager {
             .sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
 
+    public static let maxReportFileBytes = 2 * 1024 * 1024 // 2 MB
+
     public func readReportMarkdown(at url: URL) -> String? {
         let scoped = isUsingCustomFolder ? activeFolderURL.startAccessingSecurityScopedResource() : false
         defer {
             if scoped { activeFolderURL.stopAccessingSecurityScopedResource() }
         }
+        guard url.standardizedFileURL.deletingLastPathComponent() == activeFolderURL.standardizedFileURL,
+              url.pathExtension.lowercased() == "md",
+              let attrs = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+              attrs.isRegularFile == true,
+              let size = attrs.fileSize,
+              size <= Self.maxReportFileBytes else {
+            return nil
+        }
         return try? String(contentsOf: url, encoding: .utf8)
     }
 
     public func revealInFinder(_ url: URL) {
+        let scoped = isUsingCustomFolder ? activeFolderURL.startAccessingSecurityScopedResource() : false
+        defer {
+            if scoped { activeFolderURL.stopAccessingSecurityScopedResource() }
+        }
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 
@@ -265,12 +279,26 @@ public final class ReportFolderManager {
             relativeTo: nil,
             bookmarkDataIsStale: &isStale
         ) else {
+            folderStatusMessage = "Saved folder permission expired; please re-select your report folder."
             return
         }
         activeFolderURL = url
         isUsingCustomFolder = true
-        if isStale, let refreshed = try? url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil) {
-            UserDefaults.standard.set(refreshed, forKey: Self.bookmarkKey)
+        if isStale {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer {
+                if scoped { url.stopAccessingSecurityScopedResource() }
+            }
+            if scoped,
+               let refreshed = try? url.bookmarkData(
+                options: .withSecurityScope,
+                includingResourceValuesForKeys: nil,
+                relativeTo: nil
+               ) {
+                UserDefaults.standard.set(refreshed, forKey: Self.bookmarkKey)
+            } else {
+                folderStatusMessage = "Saved folder permission expired; please re-select your report folder."
+            }
         }
     }
 }

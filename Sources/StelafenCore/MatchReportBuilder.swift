@@ -49,16 +49,25 @@ public final class MatchReportGeneratorService: Sendable {
         let timeStr = TurnClockFormatter.timeString(from: generatedAt, timeZone: timeZone)
         let cityTZ = TurnClockFormatter.cityTimezoneCode(for: generatedAt, timeZone: timeZone)
 
-        let evalByPly = Dictionary(uniqueKeysWithValues: evaluations.map { ($0.plyNumber, $0) })
+        // Collision-safe evaluation map (keeps latest evaluation per ply if duplicates occur)
+        var evalByPly: [Int: MoveEvaluationRecord] = [:]
+        for ev in evaluations {
+            evalByPly[ev.plyNumber] = ev
+        }
 
         let turnTable = buildTurnByTurnTable(records: board.turnRecords, evalByPly: evalByPly)
+        let minimizedAILog = buildPrivacyMinimizedAILog(records: board.turnRecords, evalByPly: evalByPly)
+        let safePieceSetTitle = pieceSetTitle
+            .replacingOccurrences(of: "[\r\n\t]+", with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
         let headerSection = """
         # Stelafen Match Report
 
         - **Generated:** \(dateStr) \(timeStr) — \(cityTZ)
         - **Result:** \(board.status.displayText)
         - **Match Mode:** \(isAIOpponent ? "Player (\(userSide.displayName)) vs Adaptive AI" : "2-Player Local")
-        - **Piece Skin:** \(pieceSetTitle)
+        - **Piece Skin:** \(safePieceSetTitle)
         - **Total Plies:** \(board.turnRecords.count)
         - **Estimated Last-Match Skill:** ~\(skillProfile.lastMatchEstimatedElo) Elo (Avg Centipawn Loss: \(String(format: "%.1f", skillProfile.lastMatchACPL)))
         - **Next Match Adaptive Target:** ~\(skillProfile.nextOpponentTargetElo) Elo
@@ -87,8 +96,8 @@ public final class MatchReportGeneratorService: Sendable {
                 Player Side: \(userSide.displayName)
                 Result: \(board.status.displayText)
                 Estimated Skill: \(skillProfile.lastMatchEstimatedElo) Elo (Next Target: \(skillProfile.nextOpponentTargetElo) Elo)
-                Turn-by-Turn Log & Engine Quality:
-                \(turnTable)
+                Move Log & Engine Quality:
+                \(minimizedAILog)
                 """,
                 expectJSON: false,
                 maxTokens: 8192
@@ -137,13 +146,55 @@ public final class MatchReportGeneratorService: Sendable {
         )
     }
 
+    /// Requires all 5 exact required headings in order with non-empty content under the final heading and a clean sentence ending.
     public static func isCompleteCoachingMarkdown(_ text: String) -> Bool {
         let lower = text.lowercased()
-        let hasMistakes = lower.contains("## key mistakes")
-        let hasRecommendations = lower.contains("## improvement recommendation")
-        let hasAnalytics = lower.contains("## additional analytical")
+        let requiredHeadings = [
+            "## key mistakes & turning points",
+            "## improvement recommendations",
+            "## how to fix those mistakes",
+            "## what you did well",
+            "## additional analytical areas"
+        ]
+
+        var previousIndex = lower.startIndex
+        var lastHeadingRange: Range<String.Index>?
+        for heading in requiredHeadings {
+            guard let range = lower.range(of: heading, range: previousIndex..<lower.endIndex) else {
+                return false
+            }
+            previousIndex = range.upperBound
+            lastHeadingRange = range
+        }
+
+        guard let lastRange = lastHeadingRange else { return false }
+        let trailingContent = text[lastRange.upperBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trailingContent.count >= 12 else { return false }
+
         let endsCleanly = text.hasSuffix(".") || text.hasSuffix("!") || text.hasSuffix(")") || text.hasSuffix("`") || text.hasSuffix("*")
-        return hasMistakes && hasRecommendations && hasAnalytics && endsCleanly
+        return endsCleanly
+    }
+
+    /// Privacy-minimized move log sent to third-party AI providers (omits calendar date, wall-clock time, and city/timezone).
+    private func buildPrivacyMinimizedAILog(
+        records: [TurnRecord],
+        evalByPly: [Int: MoveEvaluationRecord]
+    ) -> String {
+        guard !records.isEmpty else { return "No moves played." }
+        return records.map { rec in
+            let dur = TurnClockFormatter.formattedDuration(rec.durationSeconds)
+            let quality: String
+            if let ev = evalByPly[rec.plyNumber] {
+                if let alt = ev.bestAlternativeUCI, ev.quality == .mistake || ev.quality == .blunder {
+                    quality = "\(ev.quality.rawValue) (cp loss \(ev.centipawnLoss); best: \(alt))"
+                } else {
+                    quality = "\(ev.quality.rawValue) (cp loss \(ev.centipawnLoss))"
+                }
+            } else {
+                quality = "Recorded"
+            }
+            return "Ply \(rec.plyNumber) (Move \(rec.moveNumber) \(rec.side.displayName)): \(rec.san) [\(dur)] — \(quality)"
+        }.joined(separator: "\n")
     }
 
     private func buildTurnByTurnTable(

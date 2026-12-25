@@ -55,6 +55,8 @@ public struct AICompletionResult: Equatable, Sendable {
 public enum AIFallbackError: Error, LocalizedError, Equatable, Sendable {
     case consentNotGranted
     case noAPIKeysConfigured
+    case insecureEndpoint
+    case responseTooLarge
     case allKeysFailed([AIFallbackAttempt])
 
     public var errorDescription: String? {
@@ -63,6 +65,10 @@ public enum AIFallbackError: Error, LocalizedError, Equatable, Sendable {
             return "Third-party AI data sharing consent is disabled. Enable it in Settings to use your AI API keys."
         case .noAPIKeysConfigured:
             return "No AI API keys are configured. Stelafen will continue using its local offline engine."
+        case .insecureEndpoint:
+            return "Refused non-HTTPS AI provider request."
+        case .responseTooLarge:
+            return "AI provider response exceeded the 2 MB safety limit."
         case .allKeysFailed(let attempts):
             let summary = attempts
                 .map { "\($0.keyLabel) (\($0.provider.displayName)): \($0.errorSummary)" }
@@ -76,17 +82,48 @@ public protocol AITransport: Sendable {
     func send(_ request: URLRequest) async throws -> (Data, Int)
 }
 
-public struct URLSessionAITransport: AITransport {
+/// Refuses HTTP redirects so API-key headers (`Authorization`, `x-api-key`, `x-goog-api-key`) are never replayed to another host.
+private final class NoRedirectSessionDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+}
+
+public final class URLSessionAITransport: AITransport, @unchecked Sendable {
+    public static let maxResponseBytes = 2 * 1024 * 1024 // 2 MB
+
+    private let session: URLSession
     private let timeoutSeconds: TimeInterval
 
     public init(timeoutSeconds: TimeInterval = 45.0) {
         self.timeoutSeconds = timeoutSeconds
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.httpCookieAcceptPolicy = .never
+        config.urlCache = nil
+        config.urlCredentialStorage = nil
+        config.tlsMinimumSupportedProtocolVersion = .TLSv12
+        config.timeoutIntervalForRequest = timeoutSeconds
+        config.timeoutIntervalForResource = timeoutSeconds
+        self.session = URLSession(configuration: config, delegate: NoRedirectSessionDelegate(), delegateQueue: nil)
     }
 
     public func send(_ request: URLRequest) async throws -> (Data, Int) {
+        guard request.url?.scheme?.lowercased() == "https" else {
+            throw AIFallbackError.insecureEndpoint
+        }
         var req = request
         req.timeoutInterval = timeoutSeconds
-        let (data, response) = try await URLSession.shared.data(for: req)
+        let (data, response) = try await session.data(for: req)
+        if data.count > Self.maxResponseBytes {
+            throw AIFallbackError.responseTooLarge
+        }
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
         return (data, statusCode)
     }
@@ -114,9 +151,11 @@ public final class AIFallbackClient: Sendable {
         var attempts: [AIFallbackAttempt] = []
 
         for key in keys {
+            try Task.checkCancellation()
             var lastKeyAttempt: AIFallbackAttempt?
 
             for model in key.provider.candidateModels {
+                try Task.checkCancellation()
                 do {
                     let request = try Self.buildURLRequest(for: key, model: model, prompt: prompt)
                     let (data, statusCode) = try await transport.send(request)
@@ -131,11 +170,9 @@ public final class AIFallbackClient: Sendable {
                             errorSummary: summary
                         )
 
-                        // Auth errors (401/403) won't be fixed by trying another model on the same key
                         if statusCode == 401 || statusCode == 403 {
                             break
                         }
-                        // Model not found (404), bad request (400), rate-limit (429), or 5xx: try next candidate model
                         continue
                     }
 
@@ -155,14 +192,18 @@ public final class AIFallbackClient: Sendable {
                             errorSummary: "Empty or unparseable response body [\(model)]"
                         )
                     }
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch let urlErr as URLError where urlErr.code == .cancelled {
+                    throw CancellationError()
                 } catch {
+                    let safeError = Self.redactSecrets(error.localizedDescription, secret: key.secret)
                     lastKeyAttempt = AIFallbackAttempt(
                         keyLabel: key.label,
                         provider: key.provider,
                         statusCode: nil,
-                        errorSummary: error.localizedDescription
+                        errorSummary: safeError
                     )
-                    // Network/timeout error: move to next key in fallback order
                     break
                 }
             }
@@ -258,6 +299,17 @@ public final class AIFallbackClient: Sendable {
         }
     }
 
+    public static func redactSecrets(_ text: String, secret: String) -> String {
+        var cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !secret.isEmpty {
+            cleaned = cleaned.replacingOccurrences(of: secret, with: "[REDACTED]")
+        }
+        if cleaned.count > 180 {
+            cleaned = String(cleaned.prefix(180)) + "..."
+        }
+        return cleaned
+    }
+
     public static func extractErrorMessage(from data: Data, secretToRedact: String) -> String? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return nil
@@ -268,16 +320,10 @@ public final class AIFallbackClient: Sendable {
         } else if let msg = json["message"] as? String {
             rawMessage = msg
         }
-        guard var cleaned = rawMessage?.trimmingCharacters(in: .whitespacesAndNewlines), !cleaned.isEmpty else {
+        guard let raw = rawMessage?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
             return nil
         }
-        if !secretToRedact.isEmpty {
-            cleaned = cleaned.replacingOccurrences(of: secretToRedact, with: "[REDACTED]")
-        }
-        if cleaned.count > 160 {
-            cleaned = String(cleaned.prefix(160)) + "..."
-        }
-        return cleaned
+        return redactSecrets(raw, secret: secretToRedact)
     }
 
     public static func extractText(from data: Data, provider: AIProvider) -> String? {
@@ -293,7 +339,6 @@ public final class AIFallbackClient: Sendable {
                   let parts = content["parts"] as? [[String: Any]] else {
                 return nil
             }
-            // Exclude internal reasoning/thought parts (Gemini 2.5+) so JSON output is never polluted
             let outputParts = parts.filter { ($0["thought"] as? Bool) != true }
             let combined = outputParts.compactMap { $0["text"] as? String }.joined()
             if !combined.isEmpty { return combined }

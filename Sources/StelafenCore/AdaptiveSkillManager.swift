@@ -113,8 +113,15 @@ public struct UserSkillProfile: Codable, Equatable, Sendable {
 }
 
 public final class AdaptiveSkillManager: @unchecked Sendable {
+    private let lock = NSLock()
     private let profileURL: URL
-    public private(set) var profile: UserSkillProfile
+    private var _profile: UserSkillProfile
+
+    public var profile: UserSkillProfile {
+        lock.lock()
+        defer { lock.unlock() }
+        return _profile
+    }
 
     public init(profileURL: URL? = nil) {
         if let profileURL {
@@ -129,10 +136,26 @@ public final class AdaptiveSkillManager: @unchecked Sendable {
 
         if let data = try? Data(contentsOf: self.profileURL),
            let decoded = try? JSONDecoder().decode(UserSkillProfile.self, from: data) {
-            self.profile = decoded
+            self._profile = Self.normalized(decoded)
         } else {
-            self.profile = .initial
+            self._profile = .initial
         }
+    }
+
+    private static func normalized(_ raw: UserSkillProfile) -> UserSkillProfile {
+        let est = max(600, min(2100, raw.lastMatchEstimatedElo))
+        let target = max(650, min(2200, raw.nextOpponentTargetElo))
+        let acpl = raw.lastMatchACPL.isFinite ? max(0.0, min(500.0, raw.lastMatchACPL)) : 65.0
+        return UserSkillProfile(
+            matchesPlayed: max(0, raw.matchesPlayed),
+            lastMatchEstimatedElo: est,
+            nextOpponentTargetElo: target,
+            lastMatchACPL: acpl,
+            lastMatchBlunders: max(0, raw.lastMatchBlunders),
+            lastMatchMistakes: max(0, raw.lastMatchMistakes),
+            lastMatchInaccuracies: max(0, raw.lastMatchInaccuracies),
+            recurringFocusNote: String(raw.recurringFocusNote.prefix(240))
+        )
     }
 
     public var currentCalibration: OpponentCalibration {
@@ -190,8 +213,9 @@ public final class AdaptiveSkillManager: @unchecked Sendable {
             focusNote = "Strong accuracy last match — test deeper positional and tactical pressure."
         }
 
-        profile = UserSkillProfile(
-            matchesPlayed: profile.matchesPlayed + 1,
+        lock.lock()
+        let updated = UserSkillProfile(
+            matchesPlayed: _profile.matchesPlayed + 1,
             lastMatchEstimatedElo: estimatedElo,
             nextOpponentTargetElo: nextTarget,
             lastMatchACPL: acpl,
@@ -200,20 +224,24 @@ public final class AdaptiveSkillManager: @unchecked Sendable {
             lastMatchInaccuracies: inaccuracies,
             recurringFocusNote: focusNote
         )
-        persist()
-        return profile
+        _profile = updated
+        persistLocked()
+        lock.unlock()
+        return updated
     }
 
     public func resetProfile() {
-        profile = .initial
-        persist()
+        lock.lock()
+        _profile = .initial
+        persistLocked()
+        lock.unlock()
     }
 
-    private func persist() {
+    private func persistLocked() {
         do {
             let dir = profileURL.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let data = try JSONEncoder().encode(profile)
+            let data = try JSONEncoder().encode(_profile)
             try data.write(to: profileURL, options: .atomic)
         } catch {
             // Non-fatal persistence failure
