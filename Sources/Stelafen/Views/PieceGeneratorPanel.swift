@@ -88,15 +88,21 @@ public struct PieceGeneratorPanel: View {
             }
 
             if let status = appState.pieceGeneratorStatus {
-                Text(status)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(palette.primaryText)
-                    .padding(6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .strokeBorder(palette.border, lineWidth: 1)
-                    )
+                ScrollView {
+                    Text(status)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(palette.primaryText)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 72)
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(palette.border, lineWidth: 1)
+                )
             }
 
             if !appState.cachedPieceSets.isEmpty {

@@ -8,6 +8,8 @@
     <string>Stelafen</string>
     <key>CFBundleExecutable</key>
     <string>Stelafen</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>com.crispvanelabs.stelafen</string>
     <key>CFBundleInfoDictionaryVersion</key>

@@ -20,12 +20,45 @@ public enum AIProvider: String, CaseIterable, Codable, Identifiable, Sendable {
     }
 
     public var defaultModel: String {
+        candidateModels[0]
+    }
+
+    /// Ordered model fallback list per provider so retired, unavailable, or rate-limited
+    /// model IDs automatically fail over before moving to the next API key.
+    public var candidateModels: [String] {
         switch self {
-        case .gemini: return "gemini-2.5-flash"
-        case .openAI: return "gpt-4o-mini"
-        case .anthropic: return "claude-3-5-haiku-latest"
-        case .groq: return "llama-3.3-70b-versatile"
-        case .openRouter: return "google/gemini-2.5-flash"
+        case .gemini:
+            return [
+                "gemini-2.5-flash",
+                "gemini-2.5-flash-lite",
+                "gemini-2.0-flash",
+                "gemini-3.5-flash",
+                "gemini-3.5-flash-lite"
+            ]
+        case .openAI:
+            return [
+                "gpt-4o-mini",
+                "gpt-4.1-mini",
+                "gpt-4o"
+            ]
+        case .anthropic:
+            return [
+                "claude-sonnet-4-5",
+                "claude-3-5-haiku-latest",
+                "claude-3-5-sonnet-latest"
+            ]
+        case .groq:
+            return [
+                "llama-3.3-70b-versatile",
+                "openai/gpt-oss-20b",
+                "llama-3.1-8b-instant"
+            ]
+        case .openRouter:
+            return [
+                "google/gemini-2.5-flash",
+                "google/gemini-2.0-flash-001",
+                "openrouter/auto"
+            ]
         }
     }
 

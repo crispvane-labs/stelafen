@@ -125,4 +125,32 @@ struct Slice3APIKeyFallbackTests {
         #expect(result.fallbackAttempts[1].keyLabel == "OpenAI Secondary")
         #expect(result.fallbackAttempts[1].statusCode == nil)
     }
+
+    @Test("AIFallbackClient automatically fails over across candidate models on HTTP 404 before moving to next key")
+    func perProviderModelFallbackOn404() async throws {
+        let key = ResolvedAPIKey(id: UUID(), label: "Gemini Primary", provider: .gemini, secret: "AIzaSecret123")
+        let transport = MockAITransport { request in
+            let path = request.url?.path ?? ""
+            if path.contains("gemini-2.5-flash:") {
+                let errBody = #"{"error":{"message":"Model gemini-2.5-flash not found for AIzaSecret123"}}"#
+                return (Data(errBody.utf8), 404)
+            }
+            let okBody = #"{"candidates":[{"content":{"parts":[{"text":"MODEL_FALLBACK_OK"}]}}]}"#
+            return (Data(okBody.utf8), 200)
+        }
+
+        let client = AIFallbackClient(transport: transport)
+        let result = try await client.complete(
+            prompt: AIRequestPrompt(systemPrompt: "Sys", userPrompt: "Hi"),
+            keys: [key],
+            consentGranted: true
+        )
+        #expect(result.text == "MODEL_FALLBACK_OK")
+        #expect(result.usedKeyLabel == "Gemini Primary")
+
+        // Verify secret redaction in error message extractor
+        let errData = Data(#"{"error":{"message":"Bad key AIzaSecret123"}}"#.utf8)
+        let redacted = AIFallbackClient.extractErrorMessage(from: errData, secretToRedact: "AIzaSecret123")
+        #expect(redacted == "Bad key [REDACTED]")
+    }
 }

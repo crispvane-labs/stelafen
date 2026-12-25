@@ -64,7 +64,9 @@ public enum AIFallbackError: Error, LocalizedError, Equatable, Sendable {
         case .noAPIKeysConfigured:
             return "No AI API keys are configured. Stelafen will continue using its local offline engine."
         case .allKeysFailed(let attempts):
-            let summary = attempts.map { "\($0.keyLabel) (\($0.provider.displayName)): \($0.errorSummary)" }.joined(separator: "; ")
+            let summary = attempts
+                .map { "\($0.keyLabel) (\($0.provider.displayName)): \($0.errorSummary)" }
+                .joined(separator: " | ")
             return "All configured AI API keys failed in top-down fallback order: \(summary)"
         }
     }
@@ -77,7 +79,7 @@ public protocol AITransport: Sendable {
 public struct URLSessionAITransport: AITransport {
     private let timeoutSeconds: TimeInterval
 
-    public init(timeoutSeconds: TimeInterval = 18.0) {
+    public init(timeoutSeconds: TimeInterval = 45.0) {
         self.timeoutSeconds = timeoutSeconds
     }
 
@@ -112,60 +114,78 @@ public final class AIFallbackClient: Sendable {
         var attempts: [AIFallbackAttempt] = []
 
         for key in keys {
-            do {
-                let request = try Self.buildURLRequest(for: key, prompt: prompt)
-                let (data, statusCode) = try await transport.send(request)
+            var lastKeyAttempt: AIFallbackAttempt?
 
-                guard (200..<300).contains(statusCode) else {
-                    attempts.append(
-                        AIFallbackAttempt(
+            for model in key.provider.candidateModels {
+                do {
+                    let request = try Self.buildURLRequest(for: key, model: model, prompt: prompt)
+                    let (data, statusCode) = try await transport.send(request)
+
+                    guard (200..<300).contains(statusCode) else {
+                        let detail = Self.extractErrorMessage(from: data, secretToRedact: key.secret)
+                        let summary = detail.map { "HTTP \(statusCode) [\(model)]: \($0)" } ?? "HTTP \(statusCode) [\(model)]"
+                        lastKeyAttempt = AIFallbackAttempt(
                             keyLabel: key.label,
                             provider: key.provider,
                             statusCode: statusCode,
-                            errorSummary: "HTTP \(statusCode)"
+                            errorSummary: summary
                         )
-                    )
-                    continue
-                }
 
-                if let parsed = Self.extractText(from: data, provider: key.provider),
-                   !parsed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    return AICompletionResult(
-                        text: parsed,
-                        usedKeyLabel: key.label,
-                        usedProvider: key.provider,
-                        fallbackAttempts: attempts
-                    )
-                } else {
-                    attempts.append(
-                        AIFallbackAttempt(
+                        // Auth errors (401/403) won't be fixed by trying another model on the same key
+                        if statusCode == 401 || statusCode == 403 {
+                            break
+                        }
+                        // Model not found (404), bad request (400), rate-limit (429), or 5xx: try next candidate model
+                        continue
+                    }
+
+                    if let parsed = Self.extractText(from: data, provider: key.provider),
+                       !parsed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        return AICompletionResult(
+                            text: parsed,
+                            usedKeyLabel: key.label,
+                            usedProvider: key.provider,
+                            fallbackAttempts: attempts
+                        )
+                    } else {
+                        lastKeyAttempt = AIFallbackAttempt(
                             keyLabel: key.label,
                             provider: key.provider,
                             statusCode: statusCode,
-                            errorSummary: "Empty or unparseable response body"
+                            errorSummary: "Empty or unparseable response body [\(model)]"
                         )
-                    )
-                }
-            } catch {
-                attempts.append(
-                    AIFallbackAttempt(
+                    }
+                } catch {
+                    lastKeyAttempt = AIFallbackAttempt(
                         keyLabel: key.label,
                         provider: key.provider,
                         statusCode: nil,
                         errorSummary: error.localizedDescription
                     )
-                )
+                    // Network/timeout error: move to next key in fallback order
+                    break
+                }
+            }
+
+            if let lastKeyAttempt {
+                attempts.append(lastKeyAttempt)
             }
         }
 
         throw AIFallbackError.allKeysFailed(attempts)
     }
 
-    public static func buildURLRequest(for key: ResolvedAPIKey, prompt: AIRequestPrompt) throws -> URLRequest {
+    public static func buildURLRequest(
+        for key: ResolvedAPIKey,
+        model: String? = nil,
+        prompt: AIRequestPrompt
+    ) throws -> URLRequest {
+        let resolvedModel = model ?? key.provider.defaultModel
+
         switch key.provider {
         case .gemini:
-            let model = key.provider.defaultModel
-            let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(model):generateContent")!
+            let encodedModel = resolvedModel.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? resolvedModel
+            let url = URL(string: "https://generativelanguage.googleapis.com/v1beta/models/\(encodedModel):generateContent")!
             var req = URLRequest(url: url)
             req.httpMethod = "POST"
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -203,7 +223,7 @@ public final class AIFallbackClient: Sendable {
                 req.setValue("Stelafen", forHTTPHeaderField: "X-Title")
             }
             var body: [String: Any] = [
-                "model": key.provider.defaultModel,
+                "model": resolvedModel,
                 "max_tokens": prompt.maxTokens,
                 "messages": [
                     ["role": "system", "content": prompt.systemPrompt],
@@ -223,7 +243,7 @@ public final class AIFallbackClient: Sendable {
             req.setValue(key.secret, forHTTPHeaderField: "x-api-key")
             req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
             let body: [String: Any] = [
-                "model": key.provider.defaultModel,
+                "model": resolvedModel,
                 "max_tokens": prompt.maxTokens,
                 "system": prompt.systemPrompt,
                 "messages": [
@@ -233,6 +253,28 @@ public final class AIFallbackClient: Sendable {
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
             return req
         }
+    }
+
+    public static func extractErrorMessage(from data: Data, secretToRedact: String) -> String? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        var rawMessage: String?
+        if let errObj = json["error"] as? [String: Any], let msg = errObj["message"] as? String {
+            rawMessage = msg
+        } else if let msg = json["message"] as? String {
+            rawMessage = msg
+        }
+        guard var cleaned = rawMessage?.trimmingCharacters(in: .whitespacesAndNewlines), !cleaned.isEmpty else {
+            return nil
+        }
+        if !secretToRedact.isEmpty {
+            cleaned = cleaned.replacingOccurrences(of: secretToRedact, with: "[REDACTED]")
+        }
+        if cleaned.count > 160 {
+            cleaned = String(cleaned.prefix(160)) + "..."
+        }
+        return cleaned
     }
 
     public static func extractText(from data: Data, provider: AIProvider) -> String? {

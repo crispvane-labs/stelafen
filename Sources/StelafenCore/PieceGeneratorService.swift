@@ -82,9 +82,9 @@ public final class PieceGeneratorService: Sendable {
               }
             }
             """,
-            userPrompt: "Generate a complete 6-piece monochrome vector chess set inspired by Country of Origin: \(country), Year: \(yr).",
+            userPrompt: "Generate a complete 6-piece monochrome vector chess set in JSON format inspired by Country of Origin: \(country), Year: \(yr).",
             expectJSON: true,
-            maxTokens: 2048
+            maxTokens: 4096
         )
 
         let result: AICompletionResult
