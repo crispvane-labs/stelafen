@@ -176,24 +176,30 @@ public enum SVGPathConverter {
     }
 }
 
+public enum PieceHighlightTint: Equatable, Sendable {
+    case none
+    case bestMoveRed
+    case opponentBlue
+}
+
 public struct PieceGlyphView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     public let piece: ChessPiece
     public let glyph: VectorPieceGlyph
     public let isLightSquare: Bool
-    public let isHighlightedBestMove: Bool
+    public let highlightTint: PieceHighlightTint
 
     public init(
         piece: ChessPiece,
         glyph: VectorPieceGlyph,
         isLightSquare: Bool,
-        isHighlightedBestMove: Bool = false
+        highlightTint: PieceHighlightTint = .none
     ) {
         self.piece = piece
         self.glyph = glyph
         self.isLightSquare = isLightSquare
-        self.isHighlightedBestMove = isHighlightedBestMove
+        self.highlightTint = highlightTint
     }
 
     public var body: some View {
@@ -207,7 +213,16 @@ public struct PieceGlyphView: View {
         let contrastingRed: Color = isDarkMode
             ? Color(red: 1.0, green: 0.24, blue: 0.20)
             : Color(red: 0.86, green: 0.12, blue: 0.12)
-        let fillColor: Color = isHighlightedBestMove ? contrastingRed : monochromeFill
+        let contrastingBlue: Color = isDarkMode
+            ? Color(red: 0.22, green: 0.56, blue: 1.0)
+            : Color(red: 0.0, green: 0.38, blue: 0.90)
+        let fillColor: Color = {
+            switch highlightTint {
+            case .none: return monochromeFill
+            case .bestMoveRed: return contrastingRed
+            case .opponentBlue: return contrastingBlue
+            }
+        }()
         let outerColor: Color = spec.outerOutline == .pureBlack ? .black : .white
         let detailColor: Color = spec.innerDetailStroke == .pureBlack ? .black : .white
 

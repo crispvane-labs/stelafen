@@ -9,6 +9,7 @@ public struct SettingsView: View {
     @State private var recordingAction: AppShortcutAction?
     @State private var conflictMessage: String?
     @State private var eventMonitor: Any?
+    @State private var opponentDelayText: String = ""
 
     public init(appState: AppState) {
         self.appState = appState
@@ -41,7 +42,106 @@ public struct SettingsView: View {
                     }
                 }
 
-                // 2. Launch app at Login
+                // 2. Board Display & Visual Aids
+                sectionCard(title: "Board Display & Visual Aids", palette: palette) {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Show Legal Move Dots")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(palette.primaryText)
+                            Text("Show or hide the dots and capture rings on board squares indicating where the selected chess piece can legally move.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(palette.primaryText)
+                        }
+                        Spacer()
+                        MonochromeActionButton(
+                            appState.showLegalMoveDots ? "Move Dots Shown" : "Move Dots Hidden",
+                            isSelected: appState.showLegalMoveDots
+                        ) {
+                            appState.showLegalMoveDots.toggle()
+                        }
+                    }
+
+                    Divider()
+                        .overlay(palette.border)
+
+                    HStack {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Show Move Dotted Borders")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(palette.primaryText)
+                            Text("Show or hide the four dotted borders around previous and next move squares for both players.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(palette.primaryText)
+                        }
+                        Spacer()
+                        MonochromeActionButton(
+                            appState.showMoveDottedBorders ? "Move Borders Shown" : "Move Borders Hidden",
+                            isSelected: appState.showMoveDottedBorders
+                        ) {
+                            appState.showMoveDottedBorders.toggle()
+                        }
+                    }
+
+                    Divider()
+                        .overlay(palette.border)
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Opponent Next Move as Blue")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(palette.primaryText)
+                                Text("Turns the opponent's piece contrasting blue (keeping its monochrome outline) before it moves, and keeps it blue after moving.")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(palette.primaryText)
+                            }
+                            Spacer()
+                            MonochromeActionButton(
+                                "Opponent Next Move as Blue",
+                                isSelected: appState.opponentNextMoveAsBlue
+                            ) {
+                                appState.opponentNextMoveAsBlue.toggle()
+                            }
+                        }
+
+                        HStack(spacing: 8) {
+                            Text("Wait before moving:")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(palette.primaryText)
+
+                            TextField("2", text: $opponentDelayText)
+                                .textFieldStyle(.plain)
+                                .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                                .foregroundStyle(palette.primaryText)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 5)
+                                .frame(width: 68)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .strokeBorder(palette.border, lineWidth: 1.5)
+                                )
+                                .onChange(of: opponentDelayText) { _, newValue in
+                                    let sanitized = BoardVisualPreferences.sanitizeNumericDelayInput(newValue)
+                                    if sanitized != newValue {
+                                        opponentDelayText = sanitized
+                                    }
+                                    if let parsed = Double(sanitized) {
+                                        appState.opponentBlueDelaySeconds = parsed
+                                    }
+                                }
+
+                            Text("seconds")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(palette.primaryText)
+
+                            Spacer()
+                        }
+                    }
+                }
+
+                // 3. Launch app at Login
                 sectionCard(title: "Launch app at Login", palette: palette) {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
@@ -188,7 +288,15 @@ public struct SettingsView: View {
         }
         .background(palette.windowBackground)
         .frame(minWidth: 680, minHeight: 360)
+        .onAppear {
+            let val = appState.opponentBlueDelaySeconds
+            opponentDelayText = (val.rounded() == val) ? String(Int(val)) : String(val)
+        }
         .onDisappear {
+            if opponentDelayText.trimmingCharacters(in: .whitespaces).isEmpty {
+                appState.opponentBlueDelaySeconds = BoardVisualPreferences.defaultOpponentBlueDelaySeconds
+                opponentDelayText = "2"
+            }
             stopRecording()
         }
     }

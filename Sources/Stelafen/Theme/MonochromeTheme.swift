@@ -106,6 +106,39 @@ public final class AppState {
         }
     }
 
+    public var showLegalMoveDots: Bool {
+        didSet {
+            BoardVisualPreferences.saveShowLegalMoveDots(showLegalMoveDots)
+        }
+    }
+
+    public var showMoveDottedBorders: Bool {
+        didSet {
+            BoardVisualPreferences.saveShowMoveDottedBorders(showMoveDottedBorders)
+        }
+    }
+
+    public var opponentNextMoveAsBlue: Bool {
+        didSet {
+            BoardVisualPreferences.saveOpponentNextMoveAsBlue(opponentNextMoveAsBlue)
+            if !opponentNextMoveAsBlue {
+                opponentBluePieceSquare = nil
+            }
+        }
+    }
+
+    public var opponentBlueDelaySeconds: Double {
+        didSet {
+            let clamped = opponentBlueDelaySeconds.isFinite ? min(60.0, max(0.0, opponentBlueDelaySeconds)) : BoardVisualPreferences.defaultOpponentBlueDelaySeconds
+            if clamped != opponentBlueDelaySeconds {
+                opponentBlueDelaySeconds = clamped
+            }
+            BoardVisualPreferences.saveOpponentBlueDelaySeconds(clamped)
+        }
+    }
+
+    public var opponentBluePieceSquare: ChessSquare?
+
     public func toggleSidebar() {
         isSidebarVisible.toggle()
     }
@@ -163,6 +196,10 @@ public final class AppState {
         self.appearanceMode = AppearancePreferences.load()
         self.aiDataConsentGranted = UserDefaults.standard.bool(forKey: "stelafen.aiDataConsentGranted")
         self.isSidebarVisible = SidebarPreferences.load()
+        self.showLegalMoveDots = BoardVisualPreferences.loadShowLegalMoveDots()
+        self.showMoveDottedBorders = BoardVisualPreferences.loadShowMoveDottedBorders()
+        self.opponentNextMoveAsBlue = BoardVisualPreferences.loadOpponentNextMoveAsBlue()
+        self.opponentBlueDelaySeconds = BoardVisualPreferences.loadOpponentBlueDelaySeconds()
         self.shortcutStore = ShortcutMappingStore()
         self.cachedPieceSets = pieceGenerator.listCachedSets()
         self.savedPieceSetRecords = reportFolderManager.listSavedPieceSets(
@@ -228,10 +265,15 @@ public final class AppState {
         return board.sideToMove == userSide && !isAIThinking
     }
 
-    public func playMove(_ move: ChessMove) {
+    public func playMove(_ move: ChessMove, keepOpponentBlueAt blueSquare: ChessSquare? = nil) {
         let boardBefore = board
         let movingSide = boardBefore.sideToMove
         highlightedBestMove = nil
+        if let blueSquare {
+            opponentBluePieceSquare = blueSquare
+        } else if opponentBluePieceSquare == move.to || opponentBluePieceSquare == move.from {
+            opponentBluePieceSquare = nil
+        }
 
         let bestBefore = ChessSearchEngine.topCandidateMoves(on: boardBefore, depth: 2, limit: 1).first
 
@@ -275,6 +317,7 @@ public final class AppState {
         lastOpponentMoveSource = nil
         hasRecordedCurrentMatchSkill = false
         highlightedBestMove = nil
+        opponentBluePieceSquare = nil
         bestMoveStatusMessage = nil
 
         if isAIOpponentEnabled && board.sideToMove != self.userSide {
@@ -287,24 +330,11 @@ public final class AppState {
         aiMoveTask = nil
         isAIThinking = false
         highlightedBestMove = nil
+        opponentBluePieceSquare = nil
 
-        if isAIOpponentEnabled {
-            if board.undoLastMove(), !moveEvaluations.isEmpty {
-                moveEvaluations.removeLast()
-            }
-            if board.sideToMove != userSide && !board.turnRecords.isEmpty {
-                if board.undoLastMove(), !moveEvaluations.isEmpty {
-                    moveEvaluations.removeLast()
-                }
-            }
-            // If playing Black and undoing back to move 1 leaves White (AI) to move, re-trigger AI
-            if !board.status.isGameOver && board.sideToMove != userSide {
-                triggerAIOpponentMove()
-            }
-        } else {
-            if board.undoLastMove(), !moveEvaluations.isEmpty {
-                moveEvaluations.removeLast()
-            }
+        // Reverses Black and White moves strictly one ply (turn by turn) for both players.
+        if board.undoLastMove(), !moveEvaluations.isEmpty {
+            moveEvaluations.removeLast()
         }
     }
 
@@ -313,6 +343,7 @@ public final class AppState {
         aiMoveTask = nil
         isAIThinking = false
         highlightedBestMove = nil
+        opponentBluePieceSquare = nil
         board.resign(side: isAIOpponentEnabled ? userSide : board.sideToMove)
         finalizeSkillCalibrationIfNeeded()
     }
@@ -433,16 +464,37 @@ public final class AppState {
                 consentGranted: consent
             )
             guard !Task.isCancelled else { return }
-            self.isAIThinking = false
             // Apply only if the board is still at the exact position this move was computed for
             guard self.board.toFEN() == expectedFEN,
                   self.board.turnRecords.count == expectedPlies,
                   !self.board.status.isGameOver else {
+                self.isAIThinking = false
                 return
             }
             if let decision {
                 self.lastOpponentMoveSource = decision.sourceDescription
-                self.playMove(decision.move)
+                if self.opponentNextMoveAsBlue {
+                    // Turn the opponent's piece contrasting blue (keeping monochrome outline) for the configured wait duration before moving
+                    self.opponentBluePieceSquare = decision.move.from
+                    let delayNanos = UInt64(max(0.0, self.opponentBlueDelaySeconds) * 1_000_000_000)
+                    if delayNanos > 0 {
+                        try? await Task.sleep(nanoseconds: delayNanos)
+                    }
+                    guard !Task.isCancelled,
+                          self.board.toFEN() == expectedFEN,
+                          self.board.turnRecords.count == expectedPlies,
+                          !self.board.status.isGameOver else {
+                        self.isAIThinking = false
+                        return
+                    }
+                    self.isAIThinking = false
+                    self.playMove(decision.move, keepOpponentBlueAt: decision.move.to)
+                } else {
+                    self.isAIThinking = false
+                    self.playMove(decision.move)
+                }
+            } else {
+                self.isAIThinking = false
             }
         }
     }

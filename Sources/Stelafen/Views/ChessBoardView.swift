@@ -8,7 +8,8 @@ public struct ChessBoardView: View {
     @State private var selectedSquare: ChessSquare?
     @State private var legalMovesFromSelection: [ChessMove] = []
     @State private var pendingPromotionMoves: [ChessMove]?
-    @State private var cursorSquare: ChessSquare = ChessSquare(file: 4, rank: 1)!
+    @State private var cursorSquare: ChessSquare? = nil
+    @State private var isUsingKeyboardNavigation: Bool = false
     @FocusState private var isBoardFocused: Bool
 
     public init(appState: AppState) {
@@ -47,12 +48,13 @@ public struct ChessBoardView: View {
                                 isLegalTarget: isLegalTarget,
                                 isLastMoveSquare: isLastMoveSquare,
                                 isCheckedKing: isCheckedKing,
-                                isKeyboardFocused: isBoardFocused && cursorSquare == sq,
+                                isKeyboardFocused: isBoardFocused && isUsingKeyboardNavigation && cursorSquare == sq,
                                 showRankLabel: file == files.first,
                                 showFileLabel: rank == ranks.last
                             )
                             .onTapGesture {
                                 isBoardFocused = true
+                                isUsingKeyboardNavigation = false
                                 cursorSquare = sq
                                 handleTap(on: sq)
                             }
@@ -75,9 +77,9 @@ public struct ChessBoardView: View {
         .onKeyPress(.downArrow) { moveCursor(df: 0, dr: appState.isBoardFlipped ? 1 : -1); return .handled }
         .onKeyPress(.leftArrow) { moveCursor(df: appState.isBoardFlipped ? 1 : -1, dr: 0); return .handled }
         .onKeyPress(.rightArrow) { moveCursor(df: appState.isBoardFlipped ? -1 : 1, dr: 0); return .handled }
-        .onKeyPress(.return) { handleTap(on: cursorSquare); return .handled }
-        .onKeyPress(.space) { handleTap(on: cursorSquare); return .handled }
-        .onKeyPress(.escape) { clearSelection(); return .handled }
+        .onKeyPress(.return) { if let sq = cursorSquare { handleTap(on: sq) }; return .handled }
+        .onKeyPress(.space) { if let sq = cursorSquare { handleTap(on: sq) }; return .handled }
+        .onKeyPress(.escape) { isUsingKeyboardNavigation = false; clearSelection(); return .handled }
         .sheet(isPresented: Binding(
             get: { pendingPromotionMoves != nil },
             set: { if !$0 { pendingPromotionMoves = nil } }
@@ -124,8 +126,8 @@ public struct ChessBoardView: View {
             Rectangle()
                 .fill(squareFill)
 
-            // Last-move subtle monochrome frame
-            if isLastMoveSquare {
+            // Last-move subtle monochrome dotted border (toggleable in Settings)
+            if isLastMoveSquare && appState.showMoveDottedBorders {
                 Rectangle()
                     .strokeBorder(inverseColor, style: StrokeStyle(lineWidth: 2, dash: [5, 3]))
                     .padding(2)
@@ -138,8 +140,8 @@ public struct ChessBoardView: View {
                     .padding(1.5)
             }
 
-            // Keyboard focus cursor (distinct dotted inner ring)
-            if isKeyboardFocused {
+            // Keyboard focus cursor (only after explicit arrow-key navigation, toggleable in Settings)
+            if isKeyboardFocused && appState.showMoveDottedBorders {
                 Rectangle()
                     .strokeBorder(inverseColor, style: StrokeStyle(lineWidth: 2.5, dash: [3, 2]))
                     .padding(5)
@@ -155,22 +157,27 @@ public struct ChessBoardView: View {
                     .padding(6)
             }
 
-            // Piece vector glyph with inverse outline (turns contrasting red body when highlighted as Best Move)
+            // Piece vector glyph with inverse outline (red for Best Move, blue for Opponent Next Move)
             if let piece {
                 let glyph = appState.activePieceSet.glyph(for: piece.type)
                 let isBestMoveSource = appState.highlightedBestMove?.move.from == square
                     && piece.side == appState.board.sideToMove
+                let isOpponentBlue = appState.opponentNextMoveAsBlue
+                    && appState.opponentBluePieceSquare == square
+                let tint: PieceHighlightTint = isBestMoveSource
+                    ? .bestMoveRed
+                    : (isOpponentBlue ? .opponentBlue : .none)
                 PieceGlyphView(
                     piece: piece,
                     glyph: glyph,
                     isLightSquare: isLight,
-                    isHighlightedBestMove: isBestMoveSource
+                    highlightTint: tint
                 )
                     .frame(width: size * 0.9, height: size * 0.9)
             }
 
-            // Legal move indicator (dot for empty square, corner ring for capture)
-            if isLegalTarget {
+            // Legal move indicator (dot for empty square, corner ring for capture — toggleable in Settings)
+            if isLegalTarget && appState.showLegalMoveDots {
                 if piece == nil {
                     Circle()
                         .fill(inverseColor)
@@ -240,8 +247,10 @@ public struct ChessBoardView: View {
     }
 
     private func moveCursor(df: Int, dr: Int) {
-        let nf = max(0, min(7, cursorSquare.file + df))
-        let nr = max(0, min(7, cursorSquare.rank + dr))
+        isUsingKeyboardNavigation = true
+        let base = cursorSquare ?? ChessSquare(file: 4, rank: 1)!
+        let nf = max(0, min(7, base.file + df))
+        let nr = max(0, min(7, base.rank + dr))
         if let next = ChessSquare(file: nf, rank: nr) {
             cursorSquare = next
         }

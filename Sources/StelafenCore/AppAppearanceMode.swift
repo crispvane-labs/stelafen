@@ -126,3 +126,140 @@ public enum SidebarPreferences {
         defaults.set(isVisible, forKey: storageKey)
     }
 }
+
+public enum BoardVisualPreferences {
+    public static let showLegalMoveDotsKey = "stelafen.showLegalMoveDots"
+    public static let showMoveDottedBordersKey = "stelafen.showMoveDottedBorders"
+    public static let opponentNextMoveAsBlueKey = "stelafen.opponentNextMoveAsBlue"
+    public static let opponentBlueDelaySecondsKey = "stelafen.opponentBlueDelaySeconds"
+    public static let defaultOpponentBlueDelaySeconds: Double = 2.0
+
+    public static func loadShowLegalMoveDots(from defaults: UserDefaults = .standard) -> Bool {
+        if defaults.object(forKey: showLegalMoveDotsKey) == nil {
+            return true
+        }
+        return defaults.bool(forKey: showLegalMoveDotsKey)
+    }
+
+    public static func saveShowLegalMoveDots(_ show: Bool, to defaults: UserDefaults = .standard) {
+        defaults.set(show, forKey: showLegalMoveDotsKey)
+    }
+
+    public static func loadShowMoveDottedBorders(from defaults: UserDefaults = .standard) -> Bool {
+        if defaults.object(forKey: showMoveDottedBordersKey) == nil {
+            return true
+        }
+        return defaults.bool(forKey: showMoveDottedBordersKey)
+    }
+
+    public static func saveShowMoveDottedBorders(_ show: Bool, to defaults: UserDefaults = .standard) {
+        defaults.set(show, forKey: showMoveDottedBordersKey)
+    }
+
+    public static func loadOpponentNextMoveAsBlue(from defaults: UserDefaults = .standard) -> Bool {
+        if defaults.object(forKey: opponentNextMoveAsBlueKey) == nil {
+            return false
+        }
+        return defaults.bool(forKey: opponentNextMoveAsBlueKey)
+    }
+
+    public static func saveOpponentNextMoveAsBlue(_ enabled: Bool, to defaults: UserDefaults = .standard) {
+        defaults.set(enabled, forKey: opponentNextMoveAsBlueKey)
+    }
+
+    public static func loadOpponentBlueDelaySeconds(from defaults: UserDefaults = .standard) -> Double {
+        guard defaults.object(forKey: opponentBlueDelaySecondsKey) != nil else {
+            return defaultOpponentBlueDelaySeconds
+        }
+        let val = defaults.double(forKey: opponentBlueDelaySecondsKey)
+        guard val.isFinite else { return defaultOpponentBlueDelaySeconds }
+        return min(60.0, max(0.0, val))
+    }
+
+    public static func saveOpponentBlueDelaySeconds(_ seconds: Double, to defaults: UserDefaults = .standard) {
+        let clamped = seconds.isFinite ? min(60.0, max(0.0, seconds)) : defaultOpponentBlueDelaySeconds
+        defaults.set(clamped, forKey: opponentBlueDelaySecondsKey)
+    }
+
+    /// Strips any non-numeric characters while permitting digits `0-9` and at most one decimal point.
+    public static func sanitizeNumericDelayInput(_ raw: String) -> String {
+        var result = ""
+        var hasDecimal = false
+        for ch in raw {
+            if ch.isASCII && ch.isNumber {
+                result.append(ch)
+            } else if ch == "." && !hasDecimal {
+                hasDecimal = true
+                result.append(ch)
+            }
+        }
+        return result
+    }
+}
+
+public struct PersistedWindowFrame: Codable, Equatable, Sendable {
+    public let x: Double
+    public let y: Double
+    public let width: Double
+    public let height: Double
+    public let displayID: UInt32?
+
+    public init(x: Double, y: Double, width: Double, height: Double, displayID: UInt32? = nil) {
+        self.x = x
+        self.y = y
+        self.width = width
+        self.height = height
+        self.displayID = displayID
+    }
+}
+
+public enum WindowFrameStore {
+    public static let storageKey = "stelafen.savedWindowFrames"
+
+    public static func loadAll(from defaults: UserDefaults = .standard) -> [String: PersistedWindowFrame] {
+        guard let data = defaults.data(forKey: storageKey),
+              let decoded = try? JSONDecoder().decode([String: PersistedWindowFrame].self, from: data) else {
+            return [:]
+        }
+        return decoded
+    }
+
+    public static func load(for windowKey: String, from defaults: UserDefaults = .standard) -> PersistedWindowFrame? {
+        loadAll(from: defaults)[windowKey]
+    }
+
+    public static func save(_ frame: PersistedWindowFrame, for windowKey: String, to defaults: UserDefaults = .standard) {
+        guard !windowKey.isEmpty, frame.width >= 100, frame.height >= 100 else { return }
+        var all = loadAll(from: defaults)
+        all[windowKey] = frame
+        if let encoded = try? JSONEncoder().encode(all) {
+            defaults.set(encoded, forKey: storageKey)
+        }
+    }
+
+    /// Clamps a restored frame safely inside a display's visible area (above the Dock and below the menu bar)
+    /// while respecting minimum dimensions.
+    public static func clampedFrame(
+        _ saved: PersistedWindowFrame,
+        visibleMinX: Double,
+        visibleMinY: Double,
+        visibleWidth: Double,
+        visibleHeight: Double,
+        minWidth: Double,
+        minHeight: Double
+    ) -> PersistedWindowFrame {
+        let clampedW = min(max(saved.width, minWidth), max(minWidth, visibleWidth))
+        let clampedH = min(max(saved.height, minHeight), max(minHeight, visibleHeight))
+        let maxX = visibleMinX + max(0, visibleWidth - clampedW)
+        let maxY = visibleMinY + max(0, visibleHeight - clampedH)
+        let clampedX = min(max(saved.x, visibleMinX), maxX)
+        let clampedY = min(max(saved.y, visibleMinY), maxY)
+        return PersistedWindowFrame(
+            x: clampedX,
+            y: clampedY,
+            width: clampedW,
+            height: clampedH,
+            displayID: saved.displayID
+        )
+    }
+}

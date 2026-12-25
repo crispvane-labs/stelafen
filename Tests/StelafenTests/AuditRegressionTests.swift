@@ -332,4 +332,64 @@ struct AuditRegressionTests {
         #expect(store.binding(for: .makeBestMove) == nil)
         #expect(store.binding(for: .bestMoveRecommendation) == nil)
     }
+
+    @Test("Board visual preferences (move dots, opponent blue), window frame/display persistence, and turn-by-turn undo")
+    func boardVisualsWindowPersistenceAndTurnByTurnUndo() {
+        let suiteName = "stelafen.tests.visuals.window.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        // 1. Move dots & Opponent Next Move as Blue persistence
+        #expect(BoardVisualPreferences.loadShowLegalMoveDots(from: defaults) == true)
+        BoardVisualPreferences.saveShowLegalMoveDots(false, to: defaults)
+        #expect(BoardVisualPreferences.loadShowLegalMoveDots(from: defaults) == false)
+
+        #expect(BoardVisualPreferences.loadShowMoveDottedBorders(from: defaults) == true)
+        BoardVisualPreferences.saveShowMoveDottedBorders(false, to: defaults)
+        #expect(BoardVisualPreferences.loadShowMoveDottedBorders(from: defaults) == false)
+
+        #expect(BoardVisualPreferences.loadOpponentNextMoveAsBlue(from: defaults) == false)
+        BoardVisualPreferences.saveOpponentNextMoveAsBlue(true, to: defaults)
+        #expect(BoardVisualPreferences.loadOpponentNextMoveAsBlue(from: defaults) == true)
+
+        #expect(BoardVisualPreferences.loadOpponentBlueDelaySeconds(from: defaults) == 2.0)
+        BoardVisualPreferences.saveOpponentBlueDelaySeconds(4.5, to: defaults)
+        #expect(BoardVisualPreferences.loadOpponentBlueDelaySeconds(from: defaults) == 4.5)
+        BoardVisualPreferences.saveOpponentBlueDelaySeconds(999, to: defaults)
+        #expect(BoardVisualPreferences.loadOpponentBlueDelaySeconds(from: defaults) == 60.0)
+        #expect(BoardVisualPreferences.sanitizeNumericDelayInput("3abc.5x.2") == "3.52")
+
+        // 2. Window frame + displayID persistence & safe clamping
+        let saved = PersistedWindowFrame(x: 1920, y: 120, width: 1024, height: 700, displayID: 42)
+        WindowFrameStore.save(saved, for: "Stelafen", to: defaults)
+        let loaded = WindowFrameStore.load(for: "Stelafen", from: defaults)
+        #expect(loaded == saved)
+
+        let clamped = WindowFrameStore.clampedFrame(
+            saved,
+            visibleMinX: 0,
+            visibleMinY: 50,
+            visibleWidth: 1440,
+            visibleHeight: 850,
+            minWidth: 420,
+            minHeight: 480
+        )
+        #expect(clamped.x >= 0 && clamped.x + clamped.width <= 1440)
+        #expect(clamped.y >= 50 && clamped.y + clamped.height <= 900)
+
+        // 3. Turn-by-turn undo reverses Black then White one ply at a time
+        var board = ChessBoard()
+        _ = board.applyMove(ChessMove(from: ChessSquare(algebraic: "e2")!, to: ChessSquare(algebraic: "e4")!))
+        _ = board.applyMove(ChessMove(from: ChessSquare(algebraic: "e7")!, to: ChessSquare(algebraic: "e5")!))
+        #expect(board.turnRecords.count == 2)
+        #expect(board.sideToMove == .white)
+
+        #expect(board.undoLastMove() == true) // Reverses Black's e5 only
+        #expect(board.turnRecords.count == 1)
+        #expect(board.sideToMove == .black)
+
+        #expect(board.undoLastMove() == true) // Reverses White's e4 only
+        #expect(board.turnRecords.count == 0)
+        #expect(board.sideToMove == .white)
+    }
 }

@@ -6,6 +6,14 @@ import SwiftUI
 final class StelafenAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var reopenMainWindowAction: (() -> Void)?
     private var firstOpenedWindowTitles: Set<String> = []
+    private var isApplyingSavedFrame: Bool = false
+
+    func applicationWillTerminate(_ notification: Notification) {
+        for window in NSApp.windows {
+            persistWindowFrame(window)
+        }
+        UserDefaults.standard.synchronize()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
@@ -56,18 +64,40 @@ final class StelafenAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
 
     func configureWindowSizing(_ window: NSWindow) {
-        guard window.styleMask.contains(.resizable), window.title != "About Stelafen" else { return }
+        guard window.styleMask.contains(.resizable), window.title != "About Stelafen", !window.title.isEmpty else { return }
         let isBestMoveWindow = (window.title == "Best Move Recommendations")
         let minH: CGFloat = (window.title == "Stelafen") ? 480 : (isBestMoveWindow ? 420 : 360)
         let minW: CGFloat = (window.title == "Stelafen") ? 420 : (isBestMoveWindow ? 320 : 620)
         window.minSize = NSSize(width: minW, height: minH)
         window.delegate = self
 
-        // On first open of secondary windows, match the exact dimensions of the main homepage window,
-        // except "Best Move Recommendations" which defaults to the sidebar panel size (360 × main height).
-        if window.title != "Stelafen" && !firstOpenedWindowTitles.contains(window.title) {
+        // Restore previously saved user window size & monitor position across restarts/reboots
+        if !firstOpenedWindowTitles.contains(window.title) {
             firstOpenedWindowTitles.insert(window.title)
-            if let mainWindow = NSApp.windows.first(where: { $0.title == "Stelafen" }) {
+            if let saved = WindowFrameStore.load(for: window.title) {
+                let targetScreen = screenForSavedFrame(saved) ?? window.screen ?? NSScreen.main
+                let visible = targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+                let clamped = WindowFrameStore.clampedFrame(
+                    saved,
+                    visibleMinX: visible.minX,
+                    visibleMinY: visible.minY,
+                    visibleWidth: visible.width,
+                    visibleHeight: visible.height,
+                    minWidth: minW,
+                    minHeight: minH
+                )
+                isApplyingSavedFrame = true
+                window.setFrame(
+                    NSRect(x: clamped.x, y: clamped.y, width: clamped.width, height: clamped.height),
+                    display: true
+                )
+                isApplyingSavedFrame = false
+                return
+            }
+
+            // No saved frame yet (first install): match main homepage window size (or sidebar size for Best Move Recommendations)
+            if window.title != "Stelafen",
+               let mainWindow = NSApp.windows.first(where: { $0.title == "Stelafen" }) {
                 var targetFrame = window.frame
                 if isBestMoveWindow {
                     targetFrame.size = NSSize(width: 360, height: mainWindow.frame.height)
@@ -79,7 +109,9 @@ final class StelafenAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                     targetFrame.size = mainWindow.frame.size
                     targetFrame.origin = mainWindow.frame.origin
                 }
+                isApplyingSavedFrame = true
                 window.setFrame(targetFrame, display: true)
+                isApplyingSavedFrame = false
             }
         }
 
@@ -100,9 +132,56 @@ final class StelafenAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 changed = true
             }
             if changed {
+                isApplyingSavedFrame = true
                 window.setFrame(frame, display: true)
+                isApplyingSavedFrame = false
             }
         }
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        guard !isApplyingSavedFrame, let window = notification.object as? NSWindow else { return }
+        persistWindowFrame(window)
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        guard !isApplyingSavedFrame, let window = notification.object as? NSWindow else { return }
+        persistWindowFrame(window)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        persistWindowFrame(window)
+        firstOpenedWindowTitles.remove(window.title)
+    }
+
+    private func persistWindowFrame(_ window: NSWindow) {
+        guard window.styleMask.contains(.resizable),
+              window.title != "About Stelafen",
+              !window.title.isEmpty,
+              window.frame.width >= 200,
+              window.frame.height >= 200 else { return }
+        let displayID = (window.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value
+        let saved = PersistedWindowFrame(
+            x: window.frame.origin.x,
+            y: window.frame.origin.y,
+            width: window.frame.size.width,
+            height: window.frame.size.height,
+            displayID: displayID
+        )
+        WindowFrameStore.save(saved, for: window.title)
+    }
+
+    private func screenForSavedFrame(_ saved: PersistedWindowFrame) -> NSScreen? {
+        if let targetID = saved.displayID {
+            if let match = NSScreen.screens.first(where: { screen in
+                (screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == targetID
+            }) {
+                return match
+            }
+        }
+        let center = NSPoint(x: saved.x + saved.width / 2.0, y: saved.y + saved.height / 2.0)
+        return NSScreen.screens.first(where: { $0.frame.contains(center) })
     }
 
     func windowWillUseStandardFrame(_ window: NSWindow, defaultFrame newFrame: NSRect) -> NSRect {
